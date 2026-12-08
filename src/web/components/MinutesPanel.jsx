@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, Copy, Download, FileText, Loader2, Pencil, Plus, Settings, Share2, Sparkles, Trash2, Undo2, WandSparkles } from "lucide-react";
+import { Check, Copy, Download, FileDown, FileText, Loader2, Pencil, Plus, Settings, Share2, Sparkles, Trash2, Undo2, WandSparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { llmMissing, startingLlm } from "../lib/llm";
 import { minutesSections, replaceSection } from "../lib/sections";
@@ -7,6 +7,7 @@ import LlmChoice from "./LlmChoice";
 import { markdownToText, renderMarkdown } from "../lib/markdown";
 import { fileBaseName } from "../lib/format";
 import { copyToClipboard, downloadText } from "../lib/browser";
+import { downloadMinutesPdf } from "../lib/pdf";
 import { useI18n } from "../i18n";
 import { useConfirm } from "./Confirm";
 import { useLlmConsent } from "./LlmConsent";
@@ -215,6 +216,22 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
   }
 
   const footnote = minutes.revisedWith ? "minutes.footnoteRevised" : minutes.edited ? "minutes.footnoteEdited" : "minutes.footnote";
+  const note = t(footnote, {
+    provider: t(`llmProviders.${minutes.provider}.name`),
+    model: minutes.model,
+    reviser: minutes.revisedWith ? t(`llmProviders.${minutes.revisedWith}.name`) : "",
+    date: new Date(minutes.updatedAt).toLocaleDateString(locale, { day: "numeric", month: "short" }),
+  });
+  // The PDF carries the same AI note as the screen, at the end and on every page.
+  const downloadPdf = async () => {
+    setError(null);
+    try {
+      await downloadMinutesPdf(minutes.body, { title: meeting.title, note, locale }, `${base}.pdf`);
+    } catch (err) {
+      console.error("pdf", err);
+      setError(t("minutes.pdfFailed"));
+    }
+  };
 
   return (
     <section className="space-y-3">
@@ -237,6 +254,7 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
                 setEditing(minutes.body);
               },
             },
+            { label: t("minutes.downloadPdf"), icon: FileDown, onClick: downloadPdf },
             { label: t("minutes.downloadMd"), icon: Download, onClick: () => downloadText(minutes.body, `${base}.md`, "text/markdown") },
             { label: t("minutes.downloadTxt"), icon: FileText, onClick: () => downloadText(markdownToText(minutes.body), `${base}.txt`) },
             "divider",
@@ -388,12 +406,7 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="flex min-w-0 basis-full items-start gap-1.5 text-xs text-slate-500 sm:basis-0 sm:flex-1">
           <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {t(footnote, {
-            provider: t(`llmProviders.${minutes.provider}.name`),
-            model: minutes.model,
-            reviser: minutes.revisedWith ? t(`llmProviders.${minutes.revisedWith}.name`) : "",
-            date: new Date(minutes.updatedAt).toLocaleDateString(locale, { day: "numeric", month: "short" }),
-          })}
+          {note}
         </p>
         {minutes.canUndo && editing === null && (
           <button type="button" onClick={undo} disabled={working} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50">

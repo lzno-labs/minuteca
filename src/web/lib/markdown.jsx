@@ -1,48 +1,41 @@
 /**
  * Small, safe Markdown renderer for minutes: headings, lists, bold, italics and paragraphs, built
- * as React elements (no HTML strings, so nothing a model writes can run in the page).
+ * as React elements (no HTML strings, so nothing a model writes can run in the page). The same
+ * parse feeds the PDF (lib/pdf.js), so the screen and the file always agree.
  */
 import { Fragment } from "react";
 
-function inline(text, key) {
-  // **bold** and *italic* / _italic_; everything else is plain text.
-  const parts = [];
+/** **bold** and *italic* / _italic_ as runs; everything else is plain text. */
+export function inlineRuns(text) {
+  const runs = [];
   const re = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g;
   let last = 0;
   let m;
-  let i = 0;
   while ((m = re.exec(text))) {
-    if (m.index > last) parts.push(text.slice(last, m.index));
+    if (m.index > last) runs.push({ text: text.slice(last, m.index) });
     const token = m[0];
-    if (token.startsWith("**")) parts.push(<strong key={`${key}-${i++}`}>{token.slice(2, -2)}</strong>);
-    else parts.push(<em key={`${key}-${i++}`}>{token.slice(1, -1)}</em>);
+    runs.push(token.startsWith("**") ? { text: token.slice(2, -2), bold: true } : { text: token.slice(1, -1), italic: true });
     last = m.index + token.length;
   }
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
+  if (last < text.length) runs.push({ text: text.slice(last) });
+  return runs;
 }
 
-export function renderMarkdown(source) {
+/**
+ * The blocks of a Markdown text: { type: "heading", level, text } | { type: "paragraph", text }
+ * | { type: "list", ordered, items: [{ text, depth }] } | { type: "rule" }.
+ */
+export function parseMarkdown(source) {
   const lines = String(source || "").replace(/\r\n/g, "\n").split("\n");
   const out = [];
-  let list = null; // { ordered, items }
+  let list = null;
   let para = [];
   const flushPara = () => {
-    if (para.length) out.push(<p key={`p${out.length}`}>{inline(para.join(" "), `p${out.length}`)}</p>);
+    if (para.length) out.push({ type: "paragraph", text: para.join(" ") });
     para = [];
   };
   const flushList = () => {
-    if (!list) return;
-    const Tag = list.ordered ? "ol" : "ul";
-    out.push(
-      <Tag key={`l${out.length}`} className={list.ordered ? "list-decimal" : "list-disc"}>
-        {list.items.map((it, i) => (
-          <li key={i} style={{ marginLeft: `${it.depth * 1.25}rem` }}>
-            {inline(it.text, `l${out.length}-${i}`)}
-          </li>
-        ))}
-      </Tag>,
-    );
+    if (list) out.push(list);
     list = null;
   };
   for (const raw of lines) {
@@ -56,22 +49,20 @@ export function renderMarkdown(source) {
     } else if (heading) {
       flushPara();
       flushList();
-      const level = heading[1].length;
-      const Tag = level === 1 ? "h2" : level === 2 ? "h3" : "h4";
-      out.push(<Tag key={`h${out.length}`}>{inline(heading[2], `h${out.length}`)}</Tag>);
+      out.push({ type: "heading", level: heading[1].length, text: heading[2] });
     } else if (bullet || numbered) {
       flushPara();
       const m = bullet || numbered;
       const ordered = Boolean(numbered);
       if (!list || list.ordered !== ordered) {
         flushList();
-        list = { ordered, items: [] };
+        list = { type: "list", ordered, items: [] };
       }
       list.items.push({ text: m[2], depth: Math.min(3, Math.floor(m[1].length / 2)) });
     } else if (/^[-*_]{3,}$/.test(line.trim())) {
       flushPara();
       flushList();
-      out.push(<hr key={`r${out.length}`} />);
+      out.push({ type: "rule" });
     } else {
       flushList();
       para.push(line.trim());
@@ -79,7 +70,42 @@ export function renderMarkdown(source) {
   }
   flushPara();
   flushList();
-  return <Fragment>{out}</Fragment>;
+  return out;
+}
+
+function inline(text, key) {
+  return inlineRuns(text).map((r, i) => {
+    if (r.bold) return <strong key={`${key}-${i}`}>{r.text}</strong>;
+    if (r.italic) return <em key={`${key}-${i}`}>{r.text}</em>;
+    return r.text;
+  });
+}
+
+export function renderMarkdown(source) {
+  return (
+    <Fragment>
+      {parseMarkdown(source).map((b, n) => {
+        if (b.type === "heading") {
+          const Tag = b.level === 1 ? "h2" : b.level === 2 ? "h3" : "h4";
+          return <Tag key={`h${n}`}>{inline(b.text, `h${n}`)}</Tag>;
+        }
+        if (b.type === "list") {
+          const Tag = b.ordered ? "ol" : "ul";
+          return (
+            <Tag key={`l${n}`} className={b.ordered ? "list-decimal" : "list-disc"}>
+              {b.items.map((it, i) => (
+                <li key={i} style={{ marginLeft: `${it.depth * 1.25}rem` }}>
+                  {inline(it.text, `l${n}-${i}`)}
+                </li>
+              ))}
+            </Tag>
+          );
+        }
+        if (b.type === "rule") return <hr key={`r${n}`} />;
+        return <p key={`p${n}`}>{inline(b.text, `p${n}`)}</p>;
+      })}
+    </Fragment>
+  );
 }
 
 /** Plain text version (for .txt downloads and sharing to apps that do not read Markdown). */

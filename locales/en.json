@@ -473,7 +473,9 @@
     "apply": "Ask {provider}",
     "revising": "Adjusting with {provider}…",
     "undo": "Undo the last change",
-    "footnoteRevised": "Written with AI ({provider}, {model}) and adjusted with {reviser} at your request on {date}. Check them before sending."
+    "footnoteRevised": "Written with AI ({provider}, {model}) and adjusted with {reviser} at your request on {date}. Check them before sending.",
+    "downloadPdf": "Download PDF (.pdf)",
+    "pdfFailed": "Could not create the PDF. Check your connection and try again."
   },
   "llmConsent": {
     "title": "Send the transcript to {provider}?",

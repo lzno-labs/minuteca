@@ -28,6 +28,7 @@
     "dexie": "4.4.6",
     "dexie-react-hooks": "4.4.0",
     "lucide-react": "1.48.0",
+    "pdfmake": "0.3.14",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "tailwindcss": "4.3.3",

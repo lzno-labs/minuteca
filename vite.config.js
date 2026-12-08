@@ -23,6 +23,8 @@ export default defineConfig({
       injectRegister: false,
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,woff2}", "apple-touch-icon.png"],
+        // The PDF library and its font (about 1.7 MB) load only when someone asks for a PDF.
+        globIgnores: ["**/pdfmake-*.js", "**/vfs_fonts-*.js"],
       },
       manifest: {
         id: "/",

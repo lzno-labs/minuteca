@@ -473,7 +473,9 @@
     "apply": "Pedir a {provider}",
     "revising": "Ajustando con {provider}…",
     "undo": "Deshacer el último cambio",
-    "footnoteRevised": "Redactada con IA ({provider}, {model}) y ajustada con {reviser} a tu pedido el {date}. Revísala antes de enviarla."
+    "footnoteRevised": "Redactada con IA ({provider}, {model}) y ajustada con {reviser} a tu pedido el {date}. Revísala antes de enviarla.",
+    "downloadPdf": "Descargar PDF (.pdf)",
+    "pdfFailed": "No se pudo crear el PDF. Revisa tu conexión e inténtalo de nuevo."
   },
   "llmConsent": {
     "title": "¿Enviar la transcripción a {provider}?",

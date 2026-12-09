@@ -13,7 +13,7 @@ async function person() {
   return cookie;
 }
 
-describe("deleting the cloud audio once transcribed (ADR 0009)", () => {
+describe("deleting the cloud audio once transcribed", () => {
   it("is off by default, and keeps the audio", async () => {
     t = setup();
     const cookie = await person();

@@ -7,7 +7,13 @@ export interface Config {
   /** Public address, without a trailing slash. Cookie-authenticated writes are accepted only from it. */
   origin: string;
   coreSha: string;
+  /** Days meetings are kept; 0 keeps them until the person deletes them (desktop local mode). */
   retentionDays: number;
+  /**
+   * The desktop app's own server (docs/adr/0009-desktop-local-mode.md): one person on one computer,
+   * no email sign-in, and only requests addressed to the origin's host are answered.
+   */
+  localMode: boolean;
   /** Largest audio upload, in bytes. */
   maxAudioBytes: number;
   /** Emails that are always on the access list, as admins. */
@@ -27,7 +33,8 @@ export function appConfig(env: EnvVars, fallbackOrigin: string, defaultConvert: 
   return {
     origin,
     coreSha: env.LZNO_CORE_SHA || "dev",
-    retentionDays: Math.max(1, Math.min(365, Number(env.MINUTECA_RETENTION_DAYS) || 30)),
+    retentionDays: env.MINUTECA_RETENTION_DAYS === "0" ? 0 : Math.max(1, Math.min(365, Number(env.MINUTECA_RETENTION_DAYS) || 30)),
+    localMode: env.MINUTECA_LOCAL_MODE === "1",
     maxAudioBytes: Math.max(1, Number(env.MINUTECA_MAX_AUDIO_MB) || DEFAULT_MAX_AUDIO_MB) * 1024 * 1024,
     adminEmails: (env.MINUTECA_ADMIN_EMAILS || "")
       .split(",")

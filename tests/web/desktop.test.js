@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chosenLocalModel, desktopBridge, detectOs, hasLocalModels, installerFile, installerUrl, progressText } from "../../src/web/lib/desktop";
+import { bridgeErrorCode, chosenLocalModel, desktopBridge, detectOs, hasLocalModels, hasModes, hostOf, installerFile, installerUrl, progressText } from "../../src/web/lib/desktop";
 
 describe("desktop bridge", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -38,5 +38,23 @@ describe("desktop bridge", () => {
     expect(installerFile("mac")).toBe("minuteca-mac-arm64.dmg");
     expect(installerFile("mac-intel")).toBe("minuteca-mac-x64.dmg");
     expect(installerUrl("mac")).toBe("https://github.com/lzno-labs/minuteca/releases/latest/download/minuteca-mac-arm64.dmg");
+  });
+});
+
+describe("bridgeErrorCode", () => {
+  it("reads the code from the message, as Electron copies errors across the bridge", () => {
+    expect(bridgeErrorCode(Object.assign(new Error("x"), { code: "cancelled" }))).toBe("cancelled");
+    expect(bridgeErrorCode(new Error("cancelled"))).toBe("cancelled");
+    expect(bridgeErrorCode(new Error("invalid_setting"))).toBe("invalid_setting");
+    expect(bridgeErrorCode(new Error("Error invoking remote method 'desktop:x': boom"))).toBe("generic");
+    expect(bridgeErrorCode(null, "engine_failed")).toBe("engine_failed");
+  });
+
+  it("knows desktop apps that run on the computer without an account", () => {
+    expect(hasModes(null)).toBe(false);
+    expect(hasModes({ models: () => {} })).toBe(false);
+    expect(hasModes({ mode: () => {}, setMode: () => {} })).toBe(true);
+    expect(hostOf("https://minuteca.lzno.app")).toBe("minuteca.lzno.app");
+    expect(hostOf("http://127.0.0.1:8787")).toBe("127.0.0.1:8787");
   });
 });

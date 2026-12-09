@@ -1,6 +1,6 @@
 // The bridge the minuteca web sees as window.minutecaDesktop (src/web/lib/desktop.js). It runs
-// sandboxed and exposes sign-in, local transcription, local models and updates only: no file
-// system, no Node.
+// sandboxed and exposes sign-in, where meetings live, local transcription, local models and updates
+// only: no file system, no Node.
 import { contextBridge, ipcRenderer } from "electron";
 
 type Progress = { step: string; done?: number; total?: number };
@@ -38,6 +38,11 @@ contextBridge.exposeInMainWorld("minutecaDesktop", {
   },
   deleteModel: (id: string) => call("desktop:model", "delete", String(id)),
   cancel: () => ipcRenderer.send("desktop:cancel"),
+  // Where meetings live (docs/adr/0009): this computer without an account, or the cloud account.
+  mode: () => call("desktop:mode"),
+  setMode: (mode: string) => call("desktop:setMode", String(mode)),
+  setLocalOptions: (o: { llmUrl?: string; llmModel?: string; deleteAfterDays?: number }) =>
+    call("desktop:setLocalOptions", { llmUrl: String(o?.llmUrl ?? ""), llmModel: String(o?.llmModel ?? ""), deleteAfterDays: Number(o?.deleteAfterDays ?? 0) }),
   // Version and updates: the web shows them in Settings.
   info: () => call("desktop:info"),
   checkForUpdates: () => call("desktop:checkUpdates"),

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronDown, KeyRound, Laptop, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 import { api, messageFor } from "../lib/api";
-import { chosenLocalModel, desktopBridge, hasLocalModels, progressText } from "../lib/desktop";
+import { bridgeErrorCode, chosenLocalModel, desktopBridge, hasLocalModels, progressText } from "../lib/desktop";
 import { startTranscription } from "../lib/cloud";
 import { AUDIO_LANGUAGES } from "../lib/browser";
 import { keySource, PROVIDER_IDS, usableProvider } from "../lib/providers";
@@ -65,7 +65,8 @@ export default function TranscribePanel({ meeting, me, onMeChange, onStarted, on
       await bridge.transcribe(meeting.id, (p) => setProgress(p), { model: localModelId ?? undefined });
       onStarted?.();
     } catch (err) {
-      setError(err?.code === "cancelled" ? t("local.cancelled") : t("local.failed", { reason: messageFor(err?.code || "generic", 0) }));
+      const code = bridgeErrorCode(err);
+      setError(code === "cancelled" ? t("local.cancelled") : t("local.failed", { reason: messageFor(code, 0) }));
     } finally {
       setBusy(false);
       setProgress(null);

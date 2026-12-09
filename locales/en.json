@@ -142,7 +142,10 @@
       "converting": "Ready to open"
     },
     "pending": "To transcribe",
-    "meetings": "Meetings"
+    "meetings": "Meetings",
+    "emptyLocal": "No meetings yet. They are kept on this computer.",
+    "retentionNoteLocal": "Kept on this computer",
+    "retentionNoteLocalDays": "Kept {days} days · on this computer"
   },
   "meeting": {
     "title": "Meeting title",
@@ -344,7 +347,9 @@
     "changeKey": "Change key",
     "addKey": "Add my key",
     "deleteAudio": "Delete the cloud audio once it is transcribed",
-    "deleteAudioHint": "The audio is deleted from minuteca's servers as soon as the transcript arrives. After that you cannot listen to it or transcribe the meeting again."
+    "deleteAudioHint": "The audio is deleted from minuteca's servers as soon as the transcript arrives. After that you cannot listen to it or transcribe the meeting again.",
+    "dataHintLocal": "Your meetings are kept on this computer until you delete them. Download them as JSON at any time.",
+    "dataHintLocalDays": "Your meetings are kept on this computer and deleted automatically after {days} days. Download them as JSON at any time."
   },
   "errors": {
     "generic": "Something failed (HTTP {status}). Try again.",
@@ -411,7 +416,8 @@
     "invalid_auto": "Invalid option.",
     "llm_rejected": "The provider rejected the request. If you changed the model in Settings, try the default one.",
     "llm_overloaded": "The provider is overloaded or failed on its side. Try again in a few minutes.",
-    "invalid_setting": "Invalid setting."
+    "invalid_setting": "Invalid setting.",
+    "local_mode": "This app keeps your meetings on the computer, without an account."
   },
   "mail": {
     "signIn": {
@@ -587,7 +593,36 @@
     "dev": "Development version: it does not update itself.",
     "readyDialog": "minuteca {version} is ready. Restart the app now to use it?",
     "availableDialog": "There is a new version of minuteca ({version}). Download it from the minuteca page and install it over this one.",
-    "currentDialog": "You have the latest version of minuteca ({version})."
+    "currentDialog": "You have the latest version of minuteca ({version}).",
+    "localFailed": "minuteca could not start on this computer.",
+    "useCloud": "Use my cloud account",
+    "quit": "Quit"
+  },
+  "desktopMode": {
+    "title": "Where your meetings are kept",
+    "local": "On this computer",
+    "localHint": "No account. Recordings, transcripts and minutes stay here. They only go to the provider you choose, with your own key, or to none if you use local models.",
+    "cloud": "My cloud account",
+    "cloudHint": "You sign in at {host} and see your meetings on the web and your phone too. They are kept in minuteca's cloud.",
+    "current": "In use",
+    "use": "Use this mode",
+    "switchTitle": "Switch to “{mode}”?",
+    "switchBody": "The app restarts. Meetings in the other mode are not moved or deleted: you see them again when you go back to it.",
+    "switchConfirm": "Switch and restart",
+    "backup": "minuteca keeps no copy of what is on this computer. Use “Download all my data” to back it up.",
+    "llmTitle": "Language model on this computer",
+    "llmHint": "To name the voices and write minutes without sending the text to anyone. Works with Ollama or LM Studio: enter the address of their OpenAI compatible API.",
+    "llmUrl": "Address",
+    "llmModel": "Model",
+    "llmOff": "Leave it empty to use no local model.",
+    "save": "Save",
+    "saved": "Saved.",
+    "deleteAfter": "Delete meetings after 30 days",
+    "deleteAfterHint": "If you leave it unchecked, they stay until you delete them.",
+    "deleteAfterTitle": "Delete meetings after 30 days?",
+    "deleteAfterBody": "Meetings older than 30 days will be deleted from this computer in the next few minutes, and cannot be recovered.",
+    "deleteAfterConfirm": "Delete after 30 days",
+    "useLocal": "Use minuteca without an account, on this computer"
   },
   "llmChoice": {
     "with": "With",

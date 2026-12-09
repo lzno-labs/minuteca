@@ -10,7 +10,7 @@ import { isLlmProvider, LLM_PROVIDERS, LlmError, MODEL_RE, type LlmAdapter, type
 import { autoMinutes, autoNames, generateMinutes, MinutesError, modelFor, reviseMinutes, suggestSpeakers, type MinutesDeps } from "./minutes.ts";
 import type { Limiter } from "./limits.ts";
 import type { Mail } from "./mail/mail.ts";
-import { AUTO_STEPS, isAutoStep, isConsentId, monthOf, type MeetingRow, type MinutesRow, type Role, type Store, type TranscriptVersionRow, type User } from "./storage/store.ts";
+import { AUTO_STEPS, isAutoStep, isConsentId, KEEP, monthOf, type MeetingRow, type MinutesRow, type Role, type Store, type TranscriptVersionRow, type User } from "./storage/store.ts";
 import {
   completeFromCallback,
   dropAudioIfAsked,
@@ -128,7 +128,8 @@ export function meetingJson(m: MeetingRow) {
     // Steps the app runs on its own once the transcript is here (docs/design/automatic-minutes-and-revisions.md).
     autoPending: m.status === "done" ? AUTO_STEPS.filter((s) => (m.auto_pending ?? "").split(",").includes(s)) : [],
     createdAt: new Date(m.created_at).toISOString(),
-    expiresAt: new Date(m.expires_at).toISOString(),
+    // null: kept until the person deletes it (desktop local mode).
+    expiresAt: m.expires_at >= KEEP ? null : new Date(m.expires_at).toISOString(),
   };
 }
 
@@ -165,6 +166,14 @@ export function createApp(deps: Deps) {
     }
   };
 
+  // The desktop app's own server answers only requests addressed to it, so a web page cannot reach
+  // it through a name that points at this computer (DNS rebinding). docs/adr/0009-desktop-local-mode.md
+  const localHost = config.localMode ? new URL(config.origin).host : null;
+  app.use("*", async (c, next) => {
+    if (localHost && (c.req.header("Host") ?? new URL(c.req.url).host) !== localHost) return c.text("", 421);
+    await next();
+  });
+
   app.use("*", async (c, next) => {
     c.set("lang", pickLanguage(c.req.header("Accept-Language")));
     await next();
@@ -188,6 +197,8 @@ export function createApp(deps: Deps) {
   };
 
   app.post("/api/auth/link", async (c) => {
+    // The desktop app's own server has one person, made by the app: nobody signs in by email.
+    if (config.localMode) return err(c, 403, "local_mode");
     const b = await body<{ email: string; client: string; challenge: string; device: string }>(c);
     const email = String(b.email ?? "").trim().toLowerCase();
     const client = b.client === "app" ? "app" : "web";
@@ -328,6 +339,7 @@ export function createApp(deps: Deps) {
       },
       retentionDays: config.retentionDays,
       maxAudioBytes: config.maxAudioBytes,
+      localMode: config.localMode,
     });
   });
 

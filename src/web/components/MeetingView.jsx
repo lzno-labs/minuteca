@@ -195,7 +195,7 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
           <span>{meta.join(" · ")}</span>
         </p>
         {footnote.length > 0 && (
-          <p className={`text-xs ${expiresIn !== null && expiresIn <= 5 ? "text-amber-700" : "text-slate-400"}`} title={t("meeting.retention")}>
+          <p className={`text-xs ${expiresIn !== null && expiresIn <= 5 ? "text-amber-700" : "text-slate-400"}`} title={expiresIn !== null ? t("meeting.retention") : undefined}>
             {footnote.join(" · ")}
           </p>
         )}

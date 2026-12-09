@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Languages, Loader2, LogOut, Menu as MenuIcon, Mic, Settings, Users, X } from "lucide-react";
+import { HardDrive, Languages, Loader2, LogOut, Menu as MenuIcon, Mic, Settings, Users, X } from "lucide-react";
 import { useAuth } from "./hooks/useAuth";
 import { useAudioRecorder } from "./hooks/useAudioRecorder";
 import { assembleSessionAudio, db, deleteSession, findUnfinalizedSessions } from "./lib/db";
@@ -205,6 +205,8 @@ function Workspace({ me, onMeChange, onSignOut }) {
       onRename={(id, title) => updateMeetingMeta(id, { title }).then(refreshMeetings)}
       onDelete={handleDeleteMeeting}
       recording={recorder.isActive}
+      localMode={me.localMode}
+      retentionDays={me.retentionDays}
     />
   );
 
@@ -242,15 +244,16 @@ function Workspace({ me, onMeChange, onSignOut }) {
         <div className="flex items-center gap-1">
           <InstallButton />
           {iconButton(SETTINGS_VIEW, Settings, t("settings.open"))}
-          {me.role === "admin" && iconButton(USERS_VIEW, Users, t("users.open"))}
+          {/* The desktop app's local mode has one person and no access list (docs/adr/0009). */}
+          {me.role === "admin" && !me.localMode && iconButton(USERS_VIEW, Users, t("users.open"))}
           <Menu
             label={t("app.account")}
             buttonClassName="ml-1 flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold uppercase text-indigo-700 hover:ring-2 hover:ring-indigo-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
             items={[
-              { content: <span className="block truncate font-medium text-slate-900">{me.email}</span> },
-              "divider",
+              { content: <span className="block truncate font-medium text-slate-900">{me.email}</span>, hidden: me.localMode },
+              me.localMode ? null : "divider",
               { label: t("settings.open"), icon: Settings, onClick: () => select(SETTINGS_VIEW) },
-              { label: t("users.open"), icon: Users, onClick: () => select(USERS_VIEW), hidden: me.role !== "admin" },
+              { label: t("users.open"), icon: Users, onClick: () => select(USERS_VIEW), hidden: me.role !== "admin" || me.localMode },
               {
                 content: (
                   <span className="flex items-center justify-between gap-3">
@@ -261,11 +264,11 @@ function Workspace({ me, onMeChange, onSignOut }) {
                   </span>
                 ),
               },
-              "divider",
-              { label: t("app.signOut"), icon: LogOut, onClick: handleSignOut },
+              me.localMode ? null : "divider",
+              { label: t("app.signOut"), icon: LogOut, onClick: handleSignOut, hidden: me.localMode },
             ]}
           >
-            {me.email.slice(0, 1)}
+            {me.localMode ? <HardDrive className="h-4 w-4" /> : me.email.slice(0, 1)}
           </Menu>
         </div>
       </header>
@@ -292,7 +295,7 @@ function Workspace({ me, onMeChange, onSignOut }) {
 
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6 lg:p-8">
-            {selectedId === USERS_VIEW ? (
+            {selectedId === USERS_VIEW && !me.localMode ? (
               <UsersPanel currentEmail={me.email} onBack={() => select(null)} />
             ) : selectedId === SETTINGS_VIEW ? (
               <SettingsPanel me={me} onMeChange={onMeChange} onBack={() => select(null)} onSignOut={handleSignOut} settings={settings} onSettingsChange={updateSettings} />

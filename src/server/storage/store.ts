@@ -136,6 +136,8 @@ export interface MeetingRow {
 export type KeySource = "own" | "hosted";
 
 const DAY = 86_400_000;
+/** expires_at of meetings kept until the person deletes them (retention 0, desktop local mode). */
+export const KEEP = Number.MAX_SAFE_INTEGER;
 
 /** A new transcript gets the person's automatic steps; none without a default language model. */
 const AUTO_PENDING = "auto_pending = COALESCE((SELECT CASE WHEN u.llm_provider IS NULL THEN '' ELSE u.auto_steps END FROM users u WHERE u.id = meetings.user_id), '')";
@@ -268,8 +270,12 @@ export class Store {
   async createMeeting(m: { id: string; userId: string; title: string; date: string; source: string; duration: number; now: number; retentionDays: number }) {
     await this.db.run(
       "INSERT INTO meetings (id, user_id, title, date, source, duration, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      [m.id, m.userId, m.title, m.date, m.source, m.duration, m.now, m.now + m.retentionDays * DAY],
+      [m.id, m.userId, m.title, m.date, m.source, m.duration, m.now, m.retentionDays > 0 ? m.now + m.retentionDays * DAY : KEEP],
     );
+  }
+  /** Applies a new retention to every meeting (desktop local mode, when the person changes it). */
+  async setRetention(days: number) {
+    await this.db.run("UPDATE meetings SET expires_at = CASE WHEN ? > 0 THEN created_at + ? * ? ELSE ? END", [days, days, DAY, KEEP]);
   }
   async updateMeeting(userId: string, id: string, changes: { title?: string; speakerNames?: Record<string, string> }) {
     if (changes.title !== undefined) await this.db.run("UPDATE meetings SET title = ? WHERE id = ? AND user_id = ?", [changes.title, id, userId]);

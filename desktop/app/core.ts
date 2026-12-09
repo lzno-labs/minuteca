@@ -138,3 +138,68 @@ fi
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null
 if [ "$REOPEN" = "1" ]; then open "$APP"; fi
 `;
+
+/* ---------- local mode: minuteca on this computer, without an account (docs/adr/0009) ---------- */
+
+export type Mode = "local" | "cloud";
+
+/** The saved mode; without one, the cloud for an app already signed in there, else local. */
+export function pickMode(saved: unknown, hasCloudSession: boolean): Mode {
+  if (saved === "local" || saved === "cloud") return saved;
+  return hasCloudSession ? "cloud" : "local";
+}
+
+/** Ports the local server may use, always the same few so the page's storage stays put. */
+export const LOCAL_PORTS: readonly number[] = Array.from({ length: 21 }, (_, i) => 47615 + i);
+
+/** The last port first, then the rest of the range. */
+export function portsToTry(saved: unknown): number[] {
+  const last = Number(saved);
+  return LOCAL_PORTS.includes(last) ? [last, ...LOCAL_PORTS.filter((p) => p !== last)] : [...LOCAL_PORTS];
+}
+
+export interface LocalOptions {
+  /** A local language model that speaks the OpenAI API (Ollama, LM Studio); empty for none. */
+  llmUrl: string;
+  llmModel: string;
+  /** 0 keeps meetings until deleted; 30 deletes them after 30 days, as in the cloud. */
+  deleteAfterDays: 0 | 30;
+}
+
+export const DEFAULT_LOCAL_OPTIONS: LocalOptions = { llmUrl: "", llmModel: "", deleteAfterDays: 0 };
+
+/** Options from the page or the config file, checked; null when something is off. */
+export function localOptions(input: unknown): LocalOptions | null {
+  const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const llmUrl = typeof o.llmUrl === "string" ? o.llmUrl.trim() : "";
+  const llmModel = typeof o.llmModel === "string" ? o.llmModel.trim() : "";
+  const days = o.deleteAfterDays === 30 ? 30 : o.deleteAfterDays === 0 || o.deleteAfterDays === undefined ? 0 : null;
+  if (days === null) return null;
+  if (llmUrl) {
+    try {
+      const u = new URL(llmUrl);
+      if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) return null;
+    } catch {
+      return null;
+    }
+  }
+  if (llmModel && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(llmModel)) return null;
+  return { llmUrl, llmModel, deleteAfterDays: days };
+}
+
+/** The settings the core's server reads, for the local mode on this port. */
+export function localEnv(port: number, o: LocalOptions, timeZone: string, version: string): Record<string, string> {
+  return {
+    MINUTECA_LOCAL_MODE: "1",
+    MINUTECA_ORIGIN: `http://127.0.0.1:${port}`,
+    MINUTECA_RETENTION_DAYS: String(o.deleteAfterDays),
+    // Providers cannot reach this computer: the app sends them the audio and asks for the result.
+    MINUTECA_PROVIDER_AUDIO: "upload",
+    MINUTECA_CONVERT: "server",
+    MINUTECA_MAX_AUDIO_MB: "2048",
+    MAIL_PROVIDER: "console",
+    MINUTECA_TZ: timeZone || "America/Costa_Rica",
+    LZNO_CORE_SHA: `desktop-${version}`,
+    ...(o.llmUrl ? { MINUTECA_LLM_LOCAL_URL: o.llmUrl, MINUTECA_LLM_LOCAL_MODEL: o.llmModel || "llama3.1" } : {}),
+  };
+}

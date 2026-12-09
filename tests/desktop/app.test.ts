@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   accessToken, bundleOf, challengeOf, errorCode, externalAllowed, isMeetingId, linkInArgs, macArchive, newVerifier, releaseFileUrl, replaceable, sameOrigin,
-  serverOrigin, SWAP_SCRIPT, toFloat32, toInt16,
+  serverOrigin, SWAP_SCRIPT, toFloat32, toInt16, pickMode, LOCAL_PORTS, portsToTry, localOptions, localEnv, DEFAULT_LOCAL_OPTIONS,
 } from "../../desktop/app/core.ts";
 import { challengeMatches } from "../../src/server/crypto.ts";
 
@@ -133,5 +133,48 @@ describe("updates on a Mac without a Developer ID (ADR 0008)", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("local mode (docs/adr/0009)", () => {
+  it("keeps the saved mode, else the cloud for an app signed in there, else this computer", () => {
+    expect(pickMode("local", true)).toBe("local");
+    expect(pickMode("cloud", false)).toBe("cloud");
+    expect(pickMode(undefined, true)).toBe("cloud");
+    expect(pickMode(undefined, false)).toBe("local");
+    expect(pickMode("other", false)).toBe("local");
+  });
+
+  it("tries the last port first, and only the app's own ports", () => {
+    expect(LOCAL_PORTS[0]).toBe(47615);
+    expect(LOCAL_PORTS.at(-1)).toBe(47635);
+    const ports = portsToTry(47620);
+    expect(ports[0]).toBe(47620);
+    expect(new Set(ports)).toEqual(new Set(LOCAL_PORTS));
+    expect(portsToTry(8080)).toEqual([...LOCAL_PORTS]);
+    expect(portsToTry(undefined)[0]).toBe(47615);
+  });
+
+  it("checks the local options", () => {
+    expect(localOptions({})).toEqual({ llmUrl: "", llmModel: "", deleteAfterDays: 0 });
+    expect(localOptions({ llmUrl: " http://localhost:11434/v1 ", llmModel: "qwen3:8b", deleteAfterDays: 30 })).toEqual({
+      llmUrl: "http://localhost:11434/v1",
+      llmModel: "qwen3:8b",
+      deleteAfterDays: 30,
+    });
+    expect(localOptions({ deleteAfterDays: 7 })).toBeNull();
+    expect(localOptions({ llmUrl: "file:///etc/passwd" })).toBeNull();
+    expect(localOptions({ llmUrl: "http://user:pass@localhost:1234" })).toBeNull();
+    expect(localOptions({ llmUrl: "not a url" })).toBeNull();
+    expect(localOptions({ llmModel: "bad model; rm -rf" })).toBeNull();
+    expect(localOptions(null)).toEqual(DEFAULT_LOCAL_OPTIONS);
+  });
+
+  it("gives the core's server a local origin, keeps by default and adds the local model only when set", () => {
+    const env = localEnv(47615, DEFAULT_LOCAL_OPTIONS, "America/Costa_Rica", "0.1.4");
+    expect(env).toMatchObject({ MINUTECA_LOCAL_MODE: "1", MINUTECA_ORIGIN: "http://127.0.0.1:47615", MINUTECA_RETENTION_DAYS: "0", MINUTECA_PROVIDER_AUDIO: "upload", MAIL_PROVIDER: "console" });
+    expect(env.MINUTECA_LLM_LOCAL_URL).toBeUndefined();
+    const withLlm = localEnv(47616, { llmUrl: "http://localhost:1234/v1", llmModel: "", deleteAfterDays: 30 }, "", "0.1.4");
+    expect(withLlm).toMatchObject({ MINUTECA_RETENTION_DAYS: "30", MINUTECA_LLM_LOCAL_URL: "http://localhost:1234/v1", MINUTECA_LLM_LOCAL_MODEL: "llama3.1", MINUTECA_TZ: "America/Costa_Rica" });
   });
 });

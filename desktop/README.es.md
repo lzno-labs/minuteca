@@ -2,7 +2,12 @@
 
 [Read in English](README.md)
 
-La app de minuteca para Mac y Windows ([ADR 0005](../docs/adr/0005-desktop-app-and-local-transcription.md), [diseño](../docs/design/desktop-app.md)). Muestra tu servidor de minuteca en su propia ventana y agrega «Transcribir en esta computadora»: modelos locales transcriben la reunión, así que el audio no va a ningún proveedor de IA y no cuesta nada por minuto.
+La app de minuteca para Mac y Windows ([ADR 0005](../docs/adr/0005-desktop-app-and-local-transcription.md), [diseño](../docs/design/desktop-app.md)). Agrega «Transcribir en esta computadora»: modelos locales transcriben la reunión, así que el audio no va a ningún proveedor de IA y no cuesta nada por minuto.
+
+Funciona en uno de dos modos, que eliges en Ajustes, «Dónde se guardan tus reuniones» ([ADR 0009](../docs/adr/0009-desktop-local-mode.md), [diseño](../docs/design/desktop-local-mode.md)):
+
+- **En esta computadora** (el predeterminado desde la 0.1.4, sin cuenta): la app corre el servidor del núcleo en `127.0.0.1` y guarda reuniones, audios y claves en su carpeta de datos (`local/`). Los proveedores reciben el audio solo con tu propia clave y tu permiso; un modelo de lenguaje local (Ollama, LM Studio) puede nombrar las voces y escribir minutas.
+- **Mi cuenta en la nube:** la ventana muestra tu servidor de minuteca (minuteca.lzno.app si no eliges otro) después de entrar con un enlace por correo. Una app que ya había entrado conserva este modo al actualizarse.
 
 ## Instalar
 
@@ -11,7 +16,7 @@ Descárgala desde [minuteca.lzno.app/descargar](https://minuteca.lzno.app/descar
 - **Mac:** abre el `.dmg` de tu Mac (`arm64` para chips de Apple, `x64` para Intel) y arrastra minuteca a Aplicaciones. Mientras la app no tenga la firma Developer ID, macOS la bloquea la primera vez: ábrela una vez y luego Ajustes del Sistema, Privacidad y seguridad, «Abrir de todas formas».
 - **Windows:** ejecuta `minuteca-windows-x64.exe`. Todavía no está firmada, así que SmartScreen avisa una vez: «Más información», «Ejecutar de todas formas». Las actualizaciones que baja la app no vuelven a avisar.
 
-Al entrar, la app pide un enlace por correo; ábrelo en la misma computadora y elige «Abrir en la app de minuteca». La primera transcripción local descarga los modelos una vez (unos 700 MB). Necesita unos 1,5 GB de disco y 8 GB de RAM.
+En el modo de la nube, la primera vez la app pide un enlace por correo; ábrelo en la misma computadora y elige «Abrir en la app de minuteca». La primera transcripción local descarga los modelos una vez (unos 700 MB). Necesita unos 1,5 GB de disco y 8 GB de RAM.
 
 ## Publicar una versión
 
@@ -21,7 +26,9 @@ Actions, `desktop`, «Run workflow» con una versión mayor que la del último r
 
 ```sh
 npm ci --prefix desktop
-MINUTECA_SERVER=http://localhost:8787 npm --prefix desktop start   # contra `npm start` en la raíz del repo
+npm run build                                                      # la app web, que sirve el modo local
+npm --prefix desktop start                                         # modo local (MINUTECA_MODE=cloud para el otro)
+MINUTECA_SERVER=http://localhost:8787 npm --prefix desktop start   # modo de la nube contra `npm start` en la raíz del repo
 npm --prefix desktop run dist                                      # instalador para esta plataforma
 ```
 

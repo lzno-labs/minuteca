@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import worker from "../../src/server/worker.ts";
-import { MIGRATIONS_DIR } from "../../src/server/storage/sqlite.ts";
+import { migrationsDir } from "../../src/server/storage/sqlite.ts";
 import type { D1Like } from "../../src/server/storage/d1.ts";
 import type { R2Like } from "../../src/server/files/r2.ts";
 
@@ -26,7 +26,7 @@ function fakeD1(db: DatabaseSync): D1Like {
 describe("Worker", () => {
   it("runs maintenance from requests, at most once an hour, after the response", async () => {
     const db = new DatabaseSync(":memory:");
-    for (const f of readdirSync(MIGRATIONS_DIR).filter((n) => n.endsWith(".sql")).sort()) db.exec(readFileSync(MIGRATIONS_DIR + f, "utf8"));
+    for (const f of readdirSync(migrationsDir()).filter((n) => n.endsWith(".sql")).sort()) db.exec(readFileSync(migrationsDir() + f, "utf8"));
     db.exec("INSERT INTO users (id, email, created_at) VALUES ('user0001', 'ana@example.org', 0)");
     const expired = (id: string) =>
       db.exec(`INSERT INTO meetings (id, user_id, title, date, created_at, expires_at, audio_key) VALUES ('${id}', 'user0001', 't', '2026-01-01', 0, 1, 'audio/user0001/${id}')`);

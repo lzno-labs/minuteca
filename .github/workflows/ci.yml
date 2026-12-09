@@ -46,6 +46,8 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: npx tsc -p desktop/tsconfig.json
+      # The desktop bundle carries the web app for its local mode (docs/adr/0009).
+      - run: npm run build
       - run: node build.mjs
         working-directory: desktop
 

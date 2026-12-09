@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Db, Param, Row } from "./db.ts";
 
-export const MIGRATIONS_DIR = fileURLToPath(new URL("../../../migrations/", import.meta.url));
+/** The repository's migrations/ folder; the desktop app passes its own copy instead. */
+export const migrationsDir = () => fileURLToPath(new URL("../../../migrations/", import.meta.url));
 
 export interface SqliteDb extends Db {
   exec(sql: string): void;
@@ -53,7 +54,7 @@ export function openSqlite(path: string): SqliteDb {
  * Applies migrations/*.sql in order. Cloudflare uses `wrangler d1 migrations apply` with the
  * same files (and its own `d1_migrations` table), so both paths share one schema.
  */
-export async function migrate(db: SqliteDb, dir = MIGRATIONS_DIR): Promise<string[]> {
+export async function migrate(db: SqliteDb, dir = migrationsDir()): Promise<string[]> {
   db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)");
   const done = new Set((await db.all<{ name: string }>("SELECT name FROM schema_migrations")).map((r) => r.name));
   const applied: string[] = [];

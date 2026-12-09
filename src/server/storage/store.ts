@@ -20,6 +20,8 @@ export interface User {
   minutesInstructions: string;
   /** What runs on its own once a transcription finishes (docs/design/automatic-minutes-and-revisions.md). */
   autoSteps: AutoStep[];
+  /** Delete the cloud copy of the audio once its transcript is saved (docs/design/delete-cloud-audio.md). */
+  deleteAudio: boolean;
 }
 
 /** Steps that can run on their own after a transcription, in this order. */
@@ -133,7 +135,19 @@ export interface MeetingRow {
 
 export type KeySource = "own" | "hosted";
 
+/** A version of the minutes sent with a meeting from the desktop app (times in ms). */
+export interface ImportedMinutes {
+  body: string;
+  provider: string;
+  model: string;
+  edited: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 const DAY = 86_400_000;
+/** expires_at of meetings kept until the person deletes them (retention 0, desktop local mode). */
+export const KEEP = Number.MAX_SAFE_INTEGER;
 
 /** A new transcript gets the person's automatic steps; none without a default language model. */
 const AUTO_PENDING = "auto_pending = COALESCE((SELECT CASE WHEN u.llm_provider IS NULL THEN '' ELSE u.auto_steps END FROM users u WHERE u.id = meetings.user_id), '')";
@@ -164,6 +178,7 @@ function userFrom(row: Record<string, unknown> | null): User | null {
     llmModels,
     minutesInstructions: String(row.minutes_instructions ?? ""),
     autoSteps: autoList(row.auto_steps),
+    deleteAudio: Number(row.delete_audio ?? 0) === 1,
   };
 }
 
@@ -210,6 +225,9 @@ export class Store {
   }
   async setLlmSettings(userId: string, s: { provider: LlmProviderId | null; models: Partial<Record<LlmProviderId, string>>; instructions: string }) {
     await this.db.run("UPDATE users SET llm_provider = ?, llm_models = ?, minutes_instructions = ? WHERE id = ?", [s.provider, JSON.stringify(s.models), s.instructions, userId]);
+  }
+  async setDeleteAudio(userId: string, on: boolean) {
+    await this.db.run("UPDATE users SET delete_audio = ? WHERE id = ?", [on ? 1 : 0, userId]);
   }
   async setAutoSteps(userId: string, steps: AutoStep[]) {
     await this.db.run("UPDATE users SET auto_steps = ? WHERE id = ?", [AUTO_STEPS.filter((s) => steps.includes(s)).join(","), userId]);
@@ -262,8 +280,12 @@ export class Store {
   async createMeeting(m: { id: string; userId: string; title: string; date: string; source: string; duration: number; now: number; retentionDays: number }) {
     await this.db.run(
       "INSERT INTO meetings (id, user_id, title, date, source, duration, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      [m.id, m.userId, m.title, m.date, m.source, m.duration, m.now, m.now + m.retentionDays * DAY],
+      [m.id, m.userId, m.title, m.date, m.source, m.duration, m.now, m.retentionDays > 0 ? m.now + m.retentionDays * DAY : KEEP],
     );
+  }
+  /** Applies a new retention to every meeting (desktop local mode, when the person changes it). */
+  async setRetention(days: number) {
+    await this.db.run("UPDATE meetings SET expires_at = CASE WHEN ? > 0 THEN created_at + ? * ? ELSE ? END", [days, days, DAY, KEEP]);
   }
   async updateMeeting(userId: string, id: string, changes: { title?: string; speakerNames?: Record<string, string> }) {
     if (changes.title !== undefined) await this.db.run("UPDATE meetings SET title = ? WHERE id = ? AND user_id = ?", [changes.title, id, userId]);
@@ -359,6 +381,31 @@ export class Store {
         params: [t.duration, t.language, id],
       },
     ]);
+  }
+  /**
+   * A meeting transcribed elsewhere, sent whole by the desktop app's local mode (docs/design/desktop-local-mode.md):
+   * its transcript, voice names and minutes, as they were. Nothing was paid here and nothing runs on its own.
+   * False when the meeting is not waiting for a transcript (already done, or a job is running).
+   */
+  async importTranscript(userId: string, id: string, t: Transcript, speakerNames: Record<string, string>, minutes: ImportedMinutes[]): Promise<boolean> {
+    const row = await this.db.first<{ status: MeetingStatus }>("SELECT status FROM meetings WHERE id = ? AND user_id = ?", [id, userId]);
+    if (!row || !["created", "uploaded", "error"].includes(row.status)) return false;
+    await this.db.batch([
+      { sql: "INSERT INTO transcripts (meeting_id, body) VALUES (?, ?) ON CONFLICT(meeting_id) DO UPDATE SET body = excluded.body", params: [id, JSON.stringify(t)] },
+      {
+        sql: `UPDATE meetings SET status = 'done', error = NULL, provider = ?, key_source = NULL, duration = ?, language = ?, speaker_names = ?, job_id = NULL, job_token_hash = NULL, auto_pending = '' WHERE id = ? AND user_id = ?`,
+        params: [t.provider, t.duration, t.language, JSON.stringify(speakerNames), id, userId],
+      },
+      // Oldest first, so the newest keeps the highest id, as when they were made.
+      ...[...minutes]
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .slice(-MAX_MINUTES_VERSIONS)
+        .map((m) => ({
+          sql: "INSERT INTO minutes (meeting_id, body, provider, model, edited, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          params: [id, m.body, m.provider, m.model, m.edited ? 1 : 0, m.createdAt, Math.max(m.createdAt, m.updatedAt)],
+        })),
+    ]);
+    return true;
   }
   /** A failed transcription; a meeting that had a transcript keeps it (and its provider), with the error noted. */
   async failMeeting(id: string, error: string) {

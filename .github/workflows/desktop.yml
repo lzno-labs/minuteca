@@ -48,6 +48,12 @@ jobs:
             [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid version: $VERSION" >&2; exit 1; }
             npm version "$VERSION" --no-git-tag-version --allow-same-version
           fi
+      # The local mode (docs/adr/0009) runs the core's server and the web app inside the app.
+      - name: Web app
+        working-directory: .
+        run: |
+          npm ci
+          npm run build
       - run: npm ci
       - name: Engine for Intel Macs too (npm installs only the runner's own)
         if: runner.os == 'macOS'

@@ -85,7 +85,24 @@ export function toFloat32(samples: Int16Array): Float32Array {
 }
 
 /** Errors the web shows (errors.<code> in locales); anything unknown becomes "generic". */
-export const LOCAL_ERRORS = new Set(["cancelled", "signed_out", "network", "decode_failed", "models_failed", "engine_failed", "not_ready", "not_found", "invalid_transcript", "too_many", "mail_failed", "invalid_email"]);
+export const LOCAL_ERRORS = new Set([
+  "cancelled",
+  "signed_out",
+  "network",
+  "decode_failed",
+  "models_failed",
+  "engine_failed",
+  "not_ready",
+  "not_found",
+  "invalid_transcript",
+  "too_many",
+  "mail_failed",
+  "invalid_email",
+  "already_uploaded",
+  "too_large",
+  "invalid_minutes",
+  "invalid_speakers",
+]);
 export const errorCode = (code: unknown): string => (typeof code === "string" && LOCAL_ERRORS.has(code) ? code : "generic");
 
 /* ---------- updates on Mac without a Developer ID (docs/adr/0008) ---------- */
@@ -138,3 +155,124 @@ fi
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null
 if [ "$REOPEN" = "1" ]; then open "$APP"; fi
 `;
+
+/* ---------- local mode: minuteca on this computer, without an account (docs/adr/0009) ---------- */
+
+export type Mode = "local" | "cloud";
+
+/** The saved mode; without one, the cloud for an app already signed in there, else local. */
+export function pickMode(saved: unknown, hasCloudSession: boolean): Mode {
+  if (saved === "local" || saved === "cloud") return saved;
+  return hasCloudSession ? "cloud" : "local";
+}
+
+/** Ports the local server may use, always the same few so the page's storage stays put. */
+export const LOCAL_PORTS: readonly number[] = Array.from({ length: 21 }, (_, i) => 47615 + i);
+
+/** The last port first, then the rest of the range. */
+export function portsToTry(saved: unknown): number[] {
+  const last = Number(saved);
+  return LOCAL_PORTS.includes(last) ? [last, ...LOCAL_PORTS.filter((p) => p !== last)] : [...LOCAL_PORTS];
+}
+
+export interface LocalOptions {
+  /** A local language model that speaks the OpenAI API (Ollama, LM Studio); empty for none. */
+  llmUrl: string;
+  llmModel: string;
+  /** 0 keeps meetings until deleted; 30 deletes them after 30 days, as in the cloud. */
+  deleteAfterDays: 0 | 30;
+}
+
+export const DEFAULT_LOCAL_OPTIONS: LocalOptions = { llmUrl: "", llmModel: "", deleteAfterDays: 0 };
+
+/** Options from the page or the config file, checked; null when something is off. */
+export function localOptions(input: unknown): LocalOptions | null {
+  const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const llmUrl = typeof o.llmUrl === "string" ? o.llmUrl.trim() : "";
+  const llmModel = typeof o.llmModel === "string" ? o.llmModel.trim() : "";
+  const days = o.deleteAfterDays === 30 ? 30 : o.deleteAfterDays === 0 || o.deleteAfterDays === undefined ? 0 : null;
+  if (days === null) return null;
+  if (llmUrl) {
+    try {
+      const u = new URL(llmUrl);
+      if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) return null;
+    } catch {
+      return null;
+    }
+  }
+  if (llmModel && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(llmModel)) return null;
+  return { llmUrl, llmModel, deleteAfterDays: days };
+}
+
+/** The settings the core's server reads, for the local mode on this port. */
+export function localEnv(port: number, o: LocalOptions, timeZone: string, version: string): Record<string, string> {
+  return {
+    MINUTECA_LOCAL_MODE: "1",
+    MINUTECA_ORIGIN: `http://127.0.0.1:${port}`,
+    MINUTECA_RETENTION_DAYS: String(o.deleteAfterDays),
+    // Providers cannot reach this computer: the app sends them the audio and asks for the result.
+    MINUTECA_PROVIDER_AUDIO: "upload",
+    MINUTECA_CONVERT: "server",
+    MINUTECA_MAX_AUDIO_MB: "2048",
+    MAIL_PROVIDER: "console",
+    MINUTECA_TZ: timeZone || "America/Costa_Rica",
+    LZNO_CORE_SHA: `desktop-${version}`,
+    ...(o.llmUrl ? { MINUTECA_LLM_LOCAL_URL: o.llmUrl, MINUTECA_LLM_LOCAL_MODEL: o.llmModel || "llama3.1" } : {}),
+  };
+}
+
+/* ---------- phase 2: a local meeting sent to the cloud account (docs/design/desktop-local-mode.md) ---------- */
+
+/** What the local server answers for a meeting (GET /api/meetings/:id), as far as uploading it goes. */
+export interface LocalMeeting {
+  id: string;
+  title: string;
+  date: string;
+  source: string;
+  status: string;
+  duration: number;
+  hasAudio: boolean;
+  audioType: string | null;
+  audioBytes: number | null;
+  speakerNames: Record<string, string>;
+  transcript: unknown;
+  minutesVersions?: { body: string; provider: string; model: string; edited: boolean; createdAt: string; updatedAt: string }[];
+}
+
+export interface CloudAccount {
+  email: string;
+  maxAudioBytes: number;
+  deleteAudio: boolean;
+  retentionDays: number;
+}
+
+/** How the audio goes: sent, already there, left out (too large for the cloud, or the person deletes it there), or none. */
+export type AudioPlan = "send" | "there" | "too_large" | "deleted" | "none";
+
+/**
+ * What to send for one meeting: its audio and, once transcribed, its texts. A string is an error code:
+ * a meeting with neither cannot go, nor one still being transcribed.
+ */
+export function uploadPlan(m: LocalMeeting, account: CloudAccount, cloud: { status: string; hasAudio: boolean }): { audio: AudioPlan; texts: boolean } | string {
+  if (cloud.status === "done") return "already_uploaded";
+  if (m.status === "transcribing" || m.status === "converting") return "not_ready";
+  const texts = m.status === "done" && Boolean(m.transcript);
+  if (!texts && !m.hasAudio) return "not_ready";
+  let audio: AudioPlan = "none";
+  if (cloud.hasAudio) audio = "there";
+  else if (m.hasAudio && texts && account.deleteAudio) audio = "deleted";
+  else if (m.hasAudio && (m.audioBytes ?? 0) > account.maxAudioBytes) audio = "too_large";
+  else if (m.hasAudio) audio = "send";
+  // Without its texts the meeting is only its audio: if that cannot go, nothing can.
+  if (!texts && audio === "too_large") return "too_large";
+  return { audio, texts };
+}
+
+/** The body of PUT /api/meetings/:id/import in the cloud. */
+export function importBody(m: LocalMeeting) {
+  return {
+    transcript: m.transcript,
+    speakerNames: m.speakerNames ?? {},
+    minutes: (m.minutesVersions ?? []).map((v) => ({ body: v.body, provider: v.provider, model: v.model, edited: v.edited, createdAt: v.createdAt, updatedAt: v.updatedAt })),
+  };
+}

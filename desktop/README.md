@@ -2,7 +2,12 @@
 
 [Leer en español](README.es.md)
 
-The minuteca app for Mac and Windows ([ADR 0005](../docs/adr/0005-desktop-app-and-local-transcription.md), [design](../docs/design/desktop-app.md)). It shows the person's minuteca server in its own window and adds "Transcribir en esta computadora": local models transcribe the meeting, so the audio goes to no AI provider and costs nothing per minute.
+The minuteca app for Mac and Windows ([ADR 0005](../docs/adr/0005-desktop-app-and-local-transcription.md), [design](../docs/design/desktop-app.md)). It adds "Transcribir en esta computadora": local models transcribe the meeting, so the audio goes to no AI provider and costs nothing per minute.
+
+It works in one of two modes, chosen in Settings, "Dónde se guardan tus reuniones" ([ADR 0009](../docs/adr/0009-desktop-local-mode.md), [design](../docs/design/desktop-local-mode.md)):
+
+- **En esta computadora** (the default from 0.1.4, without an account): the app runs the core's own server on `127.0.0.1` and keeps meetings, audio and keys in its data folder (`local/`). Providers get the audio only with the person's own key and permission; a local language model (Ollama, LM Studio) can name voices and write minutes. "Subir a mi cuenta" sends a chosen meeting to the cloud account, once connected in Settings.
+- **Mi cuenta en la nube:** the window shows the person's minuteca server (minuteca.lzno.app by default) after an email sign-in. An app already signed in keeps this mode when it updates.
 
 ## Install
 
@@ -11,7 +16,7 @@ Download it from [minuteca.lzno.app/descargar](https://minuteca.lzno.app/descarg
 - **Mac:** open the `.dmg` for your Mac (`arm64` for Apple chips, `x64` for Intel) and drag minuteca to Applications. Until the app carries a Developer ID signature, macOS blocks it the first time: open it once, then System Settings, Privacy & Security, "Open Anyway".
 - **Windows:** run `minuteca-windows-x64.exe`. It is not signed yet, so SmartScreen warns once: "More info", "Run anyway". Updates the app downloads itself do not warn.
 
-On first sign-in, the app asks for an email link; open it on the same computer and choose "Abrir en la app de minuteca". The first local transcription downloads the models once (about 700 MB). Needs about 1.5 GB of disk and 8 GB of RAM.
+In the cloud mode, the first sign-in asks for an email link; open it on the same computer and choose "Abrir en la app de minuteca". The first local transcription downloads the models once (about 700 MB). Needs about 1.5 GB of disk and 8 GB of RAM.
 
 ## Publish a version
 
@@ -21,15 +26,18 @@ Actions, `desktop`, "Run workflow" with a version higher than the last release (
 
 ```sh
 npm ci --prefix desktop
-MINUTECA_SERVER=http://localhost:8787 npm --prefix desktop start   # against `npm start` in the repo root
+npm run build                                                      # the web app, which the local mode serves
+npm --prefix desktop start                                         # local mode (MINUTECA_MODE=cloud for the other)
+MINUTECA_SERVER=http://localhost:8787 npm --prefix desktop start   # cloud mode against `npm start` in the repo root
 npm --prefix desktop run dist                                      # installer for this platform
 ```
 
-- `app/main.ts`: the window (only its server, no Node in the page), the session token (OS keychain via `safeStorage`, added to that server's requests only), `minuteca://` sign-in links, and the local transcription job.
-- `app/preload.ts`: the bridge the web sees as `window.minutecaDesktop` (`requestLink`, `transcribe`, `cancel`).
+- `app/main.ts`: the mode, the local server (`src/server/serve.ts`), the window (only its server, no Node in the page), the token (OS keychain via `safeStorage`, added to that server's requests only), `minuteca://` sign-in links, and the local transcription job.
+- `app/preload.ts`: the bridge the web sees as `window.minutecaDesktop` (`mode`, `setMode`, `setLocalOptions`, `requestLink`, `transcribe`, `cancel`, models and updates).
 - `app/decode-preload.ts`: a hidden window decodes audio with Chromium's own decoders (no ffmpeg shipped).
 - `app/engine-worker.ts`: the engine (`engine/`) in a utility process, so the window never freezes.
-- The server is `MINUTECA_SERVER` or `config.json` (`{"server": "https://…"}`) in the app's data folder; default `https://minuteca.lzno.app`.
+- `config.json` in the app's data folder keeps the mode, the local port and options, and the cloud server (`{"server": "https://…"}`, or `MINUTECA_SERVER`; default `https://minuteca.lzno.app`).
+- `build.mjs` copies the web build (`../dist`) and `../migrations` next to the bundle: run `npm run build` in the repo root first.
 
 ## Transcribe a meeting from the command line
 

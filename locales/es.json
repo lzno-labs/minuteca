@@ -142,7 +142,10 @@
       "converting": "Lista para abrir"
     },
     "pending": "Por transcribir",
-    "meetings": "Reuniones"
+    "meetings": "Reuniones",
+    "emptyLocal": "Aún no hay reuniones. Se guardan en esta computadora.",
+    "retentionNoteLocal": "Se guardan en esta computadora",
+    "retentionNoteLocalDays": "Se guardan {days} días · en esta computadora"
   },
   "meeting": {
     "title": "Título de la reunión",
@@ -342,7 +345,11 @@
     "email": "Correo",
     "about": "Acerca de Lzno",
     "changeKey": "Cambiar clave",
-    "addKey": "Agregar mi clave"
+    "addKey": "Agregar mi clave",
+    "deleteAudio": "Borrar el audio de la nube al terminar de transcribir",
+    "deleteAudioHint": "El audio se borra de los servidores de minuteca apenas llega la transcripción. Después ya no podrás escucharlo ni volver a transcribir la reunión.",
+    "dataHintLocal": "Tus reuniones se guardan en esta computadora hasta que las elimines. Descárgalas en JSON cuando quieras.",
+    "dataHintLocalDays": "Tus reuniones se guardan en esta computadora y se borran solas a los {days} días. Descárgalas en JSON cuando quieras."
   },
   "errors": {
     "generic": "Algo falló (HTTP {status}). Inténtalo de nuevo.",
@@ -408,7 +415,10 @@
     "invalid_instruction": "Escribe qué quieres cambiar (hasta 2000 caracteres).",
     "invalid_auto": "Opción no válida.",
     "llm_rejected": "El proveedor rechazó la solicitud. Si cambiaste el modelo en Ajustes, prueba con el predeterminado.",
-    "llm_overloaded": "El proveedor está saturado o falló de su lado. Intenta de nuevo en unos minutos."
+    "llm_overloaded": "El proveedor está saturado o falló de su lado. Intenta de nuevo en unos minutos.",
+    "invalid_setting": "Ajuste no válido.",
+    "local_mode": "Esta app guarda tus reuniones en la computadora, sin cuenta.",
+    "already_uploaded": "Esta reunión ya está en tu cuenta."
   },
   "mail": {
     "signIn": {
@@ -584,7 +594,54 @@
     "dev": "Versión de desarrollo: no se actualiza sola.",
     "readyDialog": "La versión {version} de minuteca está lista. ¿Reiniciar la app ahora para usarla?",
     "availableDialog": "Hay una versión nueva de minuteca ({version}). Descárgala desde la página de minuteca e instálala encima de esta.",
-    "currentDialog": "Tienes la versión más reciente de minuteca ({version})."
+    "currentDialog": "Tienes la versión más reciente de minuteca ({version}).",
+    "localFailed": "minuteca no pudo abrirse en esta computadora.",
+    "useCloud": "Usar mi cuenta en la nube",
+    "quit": "Salir"
+  },
+  "desktopMode": {
+    "title": "Dónde se guardan tus reuniones",
+    "local": "En esta computadora",
+    "localHint": "Sin cuenta. Las grabaciones, transcripciones y minutas se quedan aquí. Solo salen hacia el proveedor que elijas, con tu propia clave, o hacia ninguno si usas modelos locales.",
+    "cloud": "Mi cuenta en la nube",
+    "cloudHint": "Inicias sesión en {host} y ves tus reuniones también en la web y en el teléfono. Se guardan en la nube de minuteca.",
+    "current": "En uso",
+    "use": "Usar este modo",
+    "switchTitle": "¿Cambiar a «{mode}»?",
+    "switchBody": "La app se reinicia. Las reuniones del otro modo no se mueven ni se borran: las ves de nuevo cuando vuelvas a él.",
+    "switchConfirm": "Cambiar y reiniciar",
+    "backup": "minuteca no guarda ninguna copia de lo que está en esta computadora. Usa «Descargar todos mis datos» para respaldarlo.",
+    "llmTitle": "Modelo de lenguaje en esta computadora",
+    "llmHint": "Para nombrar las voces y escribir minutas sin enviar el texto a nadie. Funciona con Ollama o LM Studio: escribe la dirección de su API compatible con OpenAI.",
+    "llmUrl": "Dirección",
+    "llmModel": "Modelo",
+    "llmOff": "Déjalo vacío para no usar un modelo local.",
+    "save": "Guardar",
+    "saved": "Guardado.",
+    "deleteAfter": "Eliminar las reuniones a los 30 días",
+    "deleteAfterHint": "Si no lo marcas, se quedan hasta que las elimines.",
+    "deleteAfterTitle": "¿Eliminar las reuniones a los 30 días?",
+    "deleteAfterBody": "Las reuniones con más de 30 días se eliminarán de esta computadora en los próximos minutos, y no se pueden recuperar.",
+    "deleteAfterConfirm": "Eliminar a los 30 días",
+    "useLocal": "Usar minuteca sin cuenta, en esta computadora",
+    "accountTitle": "Tu cuenta en la nube",
+    "accountHint": "Para subir las reuniones que elijas y verlas en la web y el teléfono. Todo lo demás se queda aquí.",
+    "accountConnected": "Conectada como {email}",
+    "disconnect": "Desconectar",
+    "connect": "Enviarme un enlace",
+    "linkSent": "Revisa tu correo y abre el enlace en esta computadora.",
+    "upload": "Subir a mi cuenta",
+    "uploadTitle": "¿Subir «{title}» a tu cuenta?",
+    "uploadBody": "Se copia a la cuenta {email} en {host}: el audio, la transcripción, los nombres de las voces y las minutas. Allá se borra sola a los {days} días, como todas las reuniones de la nube. Lo que está en esta computadora no cambia.",
+    "uploadConfirm": "Subir",
+    "uploading": "Subiendo a tu cuenta…",
+    "connectFirstTitle": "Conecta tu cuenta primero",
+    "connectFirstBody": "Para subir reuniones, entra a tu cuenta de minuteca en Ajustes, «Dónde se guardan tus reuniones».",
+    "openSettings": "Ir a Ajustes",
+    "uploaded": "Subida a tu cuenta. Ábrela en {host}.",
+    "uploadedAudioOnly": "Subida a tu cuenta con su audio. Transcríbela allá, en {host}.",
+    "noAudioTooLarge": "El audio no se subió: pesa más de lo que acepta la nube.",
+    "noAudioDeleted": "El audio no se subió: tu cuenta lo borra al terminar de transcribir."
   },
   "llmChoice": {
     "with": "Con",

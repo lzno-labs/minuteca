@@ -40,7 +40,7 @@ export function StatusPill({ meeting }) {
   return null;
 }
 
-export default function MeetingHistory({ meetings, selectedId, onSelect, onNew, onRename, onDelete, recording }) {
+export default function MeetingHistory({ meetings, selectedId, onSelect, onNew, onRename, onDelete, recording, localMode = false, retentionDays = 30 }) {
   const { t, locale } = useI18n();
   const confirm = useConfirm();
   const [query, setQuery] = useState("");
@@ -189,7 +189,7 @@ export default function MeetingHistory({ meetings, selectedId, onSelect, onNew, 
 
       <div className="flex-1 overflow-y-auto px-2 pb-4">
         {meetings.length === 0 ? (
-          <p className="px-3 py-6 text-center text-sm text-slate-500">{t("history.empty")}</p>
+          <p className="px-3 py-6 text-center text-sm text-slate-500">{t(localMode ? "history.emptyLocal" : "history.empty")}</p>
         ) : filtered.length === 0 ? (
           <p className="px-3 py-6 text-center text-sm text-slate-500">{t("history.noMatch", { query })}</p>
         ) : (
@@ -200,8 +200,13 @@ export default function MeetingHistory({ meetings, selectedId, onSelect, onNew, 
         )}
       </div>
 
-      <p className="border-t border-slate-200 px-4 py-2 text-center text-xs text-slate-400" title={t("meeting.retention")}>
-        {t("history.retentionNote")}
+      {/* The desktop app's local mode keeps meetings on the computer, until deleted unless the person chose 30 days. */}
+      <p className="border-t border-slate-200 px-4 py-2 text-center text-xs text-slate-400" title={localMode ? undefined : t("meeting.retention")}>
+        {!localMode
+          ? t("history.retentionNote")
+          : retentionDays > 0
+            ? t("history.retentionNoteLocalDays", { days: retentionDays })
+            : t("history.retentionNoteLocal")}
       </p>
     </nav>
   );

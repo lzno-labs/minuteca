@@ -1,14 +1,16 @@
-// minuteca for Mac and Windows (docs/adr/0005, docs/design/desktop-app.md): a window that shows the
-// person's minuteca server, plus transcription on this computer. The window never gets Node; the
-// main process holds the session token and adds it only to requests to that server.
+// minuteca for Mac and Windows (docs/adr/0005, docs/design/desktop-app.md): a window that shows
+// minuteca, plus transcription on this computer. In local mode (docs/adr/0009) the core's own server
+// runs here, on 127.0.0.1, with everything in this computer's user folder; in cloud mode the window
+// shows the person's minuteca server. The window never gets Node; the main process holds the token
+// and adds it only to requests to that server.
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerSaveBlocker, safeStorage, session, shell, systemPreferences, utilityProcess, type IpcMainInvokeEvent, type UtilityProcess } from "electron";
 import { autoUpdater } from "electron-updater";
 import en from "../../locales/en.json" with { type: "json" };
 import es from "../../locales/es.json" with { type: "json" };
-import { constants, createWriteStream, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { constants, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { access, mkdtemp, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -16,55 +18,193 @@ import { promisify } from "node:util";
 import { availableParallelism, cpus, totalmem } from "node:os";
 import { CREDITS, speechModel } from "../engine/models.ts";
 import { catalog } from "../engine/recommend.ts";
-import { accessToken, bundleOf, challengeOf, DEFAULT_SERVER, errorCode, externalAllowed, type FeedFile, isMeetingId, linkInArgs, macArchive, newVerifier, releaseFileUrl, replaceable, sameOrigin, serverOrigin, SWAP_SCRIPT } from "./core.ts";
+import { TOKEN_RE } from "../../src/server/crypto.ts";
+import { KeyVault } from "../../src/server/keys.ts";
+import { ensureLocalPerson, serve, setLocalLlm, setRetentionDays, type Running } from "../../src/server/serve.ts";
+import {
+  accessToken,
+  bundleOf,
+  challengeOf,
+  type CloudAccount,
+  DEFAULT_LOCAL_OPTIONS,
+  DEFAULT_SERVER,
+  errorCode,
+  externalAllowed,
+  type FeedFile,
+  importBody,
+  isMeetingId,
+  linkInArgs,
+  type LocalMeeting,
+  localEnv,
+  localOptions,
+  type LocalOptions,
+  macArchive,
+  type Mode,
+  newVerifier,
+  pickMode,
+  portsToTry,
+  releaseFileUrl,
+  replaceable,
+  sameOrigin,
+  serverOrigin,
+  SWAP_SCRIPT,
+  uploadPlan,
+} from "./core.ts";
 
 /** Set by build.mjs: true only for Mac builds with a Developer ID signature, which macOS lets update themselves. */
 declare const __MAC_SIGNED__: boolean;
 
-const ORIGIN = serverOrigin(process.env.MINUTECA_SERVER) ?? serverOrigin(readConfig().server) ?? DEFAULT_SERVER;
+interface Config {
+  /** Another minuteca server for the cloud mode (a person's own). */
+  server?: string;
+  mode?: Mode;
+  /** The local server's last port, so the page keeps its origin (and its storage) between launches. */
+  localPort?: number;
+  local?: Partial<LocalOptions>;
+}
+
+const CONFIG_FILE = () => join(app.getPath("userData"), "config.json");
 const SESSION_FILE = () => join(app.getPath("userData"), "session.json");
+const LOCAL_DIR = () => join(app.getPath("userData"), "local");
 const PENDING_MINUTES = 30;
 
-function readConfig(): { server?: string } {
+function readConfig(): Config {
   try {
-    return JSON.parse(readFileSync(join(app.getPath("userData"), "config.json"), "utf8"));
+    return JSON.parse(readFileSync(CONFIG_FILE(), "utf8"));
   } catch {
     return {};
   }
 }
 
-/* ---------- session token: encrypted by the OS (Keychain, DPAPI) when it can ---------- */
+function writeConfig(patch: Partial<Config>) {
+  writeFileSync(CONFIG_FILE(), JSON.stringify({ ...readConfig(), ...patch }, null, 2));
+}
 
-let token: string | null = null;
+const config = readConfig();
+/** The cloud server: minuteca.lzno.app, or the person's own. Downloads and the cloud mode use it. */
+const CLOUD = serverOrigin(process.env.MINUTECA_SERVER) ?? serverOrigin(config.server) ?? DEFAULT_SERVER;
+// Without a saved choice: the cloud for an app already signed in there (or pointed at a server), else this computer.
+const MODE: Mode = pickMode(process.env.MINUTECA_MODE ?? config.mode, existsSync(SESSION_FILE()) || Boolean(process.env.MINUTECA_SERVER || config.server));
+/** What the window shows: the cloud server, or the local one once it listens. */
+let ORIGIN = CLOUD;
+
+/* ---------- local mode: the core's server on this computer (docs/adr/0009) ---------- */
+
+interface LocalSecrets {
+  /** Opens the local person's session; only this process sends it. */
+  token: string;
+  /** Encrypts the provider keys the person saves in the local database. */
+  vaultKey: string;
+}
+
+let local: { running: Running; port: number; secrets: LocalSecrets; options: LocalOptions } | null = null;
+
+/**
+ * The local token and vault key, encrypted by the OS (Keychain, DPAPI, the Linux keyring) when it can,
+ * else in a file only this user reads, like the database next to it. A file that no longer opens is
+ * kept aside, never overwritten: keys saved with it need to be entered again.
+ */
+function localSecrets(dir: string): LocalSecrets {
+  const file = join(dir, "secrets.json");
+  if (existsSync(file)) {
+    try {
+      const s = JSON.parse(readFileSync(file, "utf8")) as { enc?: string; plain?: string };
+      const v = JSON.parse(s.enc ? safeStorage.decryptString(Buffer.from(s.enc, "base64")) : String(s.plain)) as Partial<LocalSecrets>;
+      if (typeof v.token === "string" && TOKEN_RE.test(v.token) && typeof v.vaultKey === "string") return { token: v.token, vaultKey: v.vaultKey };
+    } catch (e) {
+      console.error("local secrets", (e as Error).message);
+    }
+    renameSync(file, join(dir, `secrets-unreadable-${Date.now()}.json`));
+  }
+  // Same shape as every minuteca session token (64 hex characters).
+  const fresh: LocalSecrets = { token: randomBytes(32).toString("hex"), vaultKey: randomBytes(32).toString("base64") };
+  const text = JSON.stringify(fresh);
+  const stored = safeStorage.isEncryptionAvailable() ? { enc: safeStorage.encryptString(text).toString("base64") } : { plain: text };
+  writeFileSync(file, JSON.stringify(stored), { mode: 0o600 });
+  return fresh;
+}
+
+/** Starts the core's server on the first free port of the app's few, with the person's options. */
+async function startLocal(): Promise<void> {
+  const dir = LOCAL_DIR();
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const secrets = localSecrets(dir);
+  const options = localOptions(config.local) ?? DEFAULT_LOCAL_OPTIONS;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  for (const port of portsToTry(config.localPort)) {
+    try {
+      const running = await serve({
+        env: localEnv(port, options, timeZone, app.getVersion()),
+        port,
+        host: "127.0.0.1",
+        dbPath: join(dir, "minuteca.sqlite"),
+        filesDir: join(dir, "files"),
+        // build.mjs copies the web app and the migrations next to main.cjs.
+        distDir: join(__dirname, "web"),
+        migrationsDir: join(__dirname, "migrations"),
+        vault: KeyVault.fromEnv(secrets.vaultKey),
+        log: (line) => console.log(line),
+      });
+      await ensureLocalPerson(running.deps.store, secrets.token, Date.now());
+      local = { running, port, secrets, options };
+      ORIGIN = `http://127.0.0.1:${port}`;
+      if (config.localPort !== port) writeConfig({ localPort: port });
+      return;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EADDRINUSE") throw e;
+    }
+  }
+  throw new Error("no free port between 47615 and 47635");
+}
+
+/** Starts the app again in the other mode (or with an update staged, as the new version). */
+function relaunch() {
+  if (staged) return swapAndQuit(true);
+  app.relaunch();
+  app.quit();
+}
+
+/* ---------- cloud session token: encrypted by the OS (Keychain, DPAPI) when it can ---------- */
+
+// The cloud account's session. In cloud mode the window uses it; in local mode only this process
+// does, to send the meetings the person chooses to their account (phase 2 of docs/adr/0009).
+let cloudToken: string | null = null;
 let pending: { verifier: string; expires: number } | null = null;
+
+/** The token the window's requests carry: the local server's, or the cloud account's. */
+const windowToken = () => (MODE === "local" ? (local?.secrets.token ?? null) : cloudToken);
 
 function loadToken() {
   try {
     const s = JSON.parse(readFileSync(SESSION_FILE(), "utf8")) as { enc: string; origin: string; expiresAt: string };
-    if (s.origin !== ORIGIN || Date.parse(s.expiresAt) < Date.now()) return;
-    token = safeStorage.decryptString(Buffer.from(s.enc, "base64"));
+    if (s.origin !== CLOUD || Date.parse(s.expiresAt) < Date.now()) return;
+    cloudToken = safeStorage.decryptString(Buffer.from(s.enc, "base64"));
   } catch {
-    token = null;
+    cloudToken = null;
   }
 }
 
 function saveToken(value: string, expiresAt: string) {
-  token = value;
+  cloudToken = value;
   if (!safeStorage.isEncryptionAvailable()) return; // kept in memory only
-  writeFileSync(SESSION_FILE(), JSON.stringify({ enc: safeStorage.encryptString(value).toString("base64"), origin: ORIGIN, expiresAt }), { mode: 0o600 });
+  writeFileSync(SESSION_FILE(), JSON.stringify({ enc: safeStorage.encryptString(value).toString("base64"), origin: CLOUD, expiresAt }), { mode: 0o600 });
 }
 
 function dropToken() {
-  token = null;
+  cloudToken = null;
   rmSync(SESSION_FILE(), { force: true });
 }
 
 // Chromium's network stack: the system's proxies and certificates, like the window.
-const api = (path: string, init: RequestInit = {}) =>
-  net.fetch(`${ORIGIN}/api${path}`, {
+const request = (origin: string, bearer: string | null, path: string, init: RequestInit = {}) =>
+  net.fetch(`${origin}/api${path}`, {
     ...init,
-    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), "Accept-Language": app.getLocale(), ...init.headers },
+    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), "Accept-Language": app.getLocale(), ...init.headers },
   });
+/** The server the window shows. */
+const api = (path: string, init: RequestInit = {}) => request(ORIGIN, windowToken(), path, init);
+/** The cloud account, from either mode. */
+const cloudApi = (path: string, init: RequestInit = {}) => request(CLOUD, cloudToken, path, init);
 
 /* ---------- window ---------- */
 
@@ -110,7 +250,8 @@ ipcMain.handle("desktop:requestLink", async (e, email: unknown) => {
   const verifier = newVerifier();
   pending = { verifier, expires: Date.now() + PENDING_MINUTES * 60_000 };
   try {
-    const r = await api("/auth/link", { method: "POST", body: JSON.stringify({ email: String(email), client: "app", challenge: challengeOf(verifier), device: "desktop" }) });
+    // In local mode too: the cloud account is where chosen meetings go.
+    const r = await cloudApi("/auth/link", { method: "POST", body: JSON.stringify({ email: String(email), client: "app", challenge: challengeOf(verifier), device: "desktop" }) });
     if (!r.ok) return { error: errorCode(((await r.json().catch(() => ({}))) as { error?: string }).error) };
     return { value: true };
   } catch {
@@ -127,12 +268,14 @@ async function openLink(url: string | null) {
   }
   if (!pending || pending.expires < Date.now()) return;
   try {
-    const r = await api("/auth/app-token", { method: "POST", body: JSON.stringify({ token: t, verifier: pending.verifier }) });
+    const r = await cloudApi("/auth/app-token", { method: "POST", body: JSON.stringify({ token: t, verifier: pending.verifier }) });
     if (!r.ok) return;
     const s = (await r.json()) as { token: string; expiresAt: string };
     pending = null;
     saveToken(s.token, s.expiresAt);
-    win?.loadURL(ORIGIN);
+    // Cloud mode shows the account; local mode stays put and tells Settings the account is connected.
+    if (MODE === "cloud") win?.loadURL(ORIGIN);
+    else win?.webContents.send("desktop:cloud");
   } catch {
     // The page still shows the sign-in screen; asking for another link works.
   }
@@ -226,7 +369,7 @@ ipcMain.handle("desktop:transcribe", async (e, meetingId: unknown, options: unkn
   if (!fromServer(e)) return { error: "generic" };
   if (!isMeetingId(meetingId)) return { error: "not_found" };
   if (job) return { error: "not_ready" };
-  if (!token) return { error: "signed_out" };
+  if (!windowToken()) return { error: "signed_out" };
   // The model the person chose in Settings; the engine accepts only ids from its catalog.
   const model = speechModel((options as { model?: unknown } | undefined)?.model)?.id;
   const progress = (p: unknown) => e.sender.isDestroyed() || e.sender.send("desktop:progress", p);
@@ -308,7 +451,7 @@ async function offer() {
     if (r.response === 0) installNow();
   } else if (update.status === "available") {
     const r = await dialog.showMessageBox(win, { type: "info", message: fill(w.availableDialog, update.version), buttons: [w.download, w.later], defaultId: 0, cancelId: 1 });
-    if (r.response === 0) void shell.openExternal(`${ORIGIN}/descargar`);
+    if (r.response === 0) void shell.openExternal(`${CLOUD}/descargar`);
   }
 }
 
@@ -429,8 +572,110 @@ ipcMain.handle("desktop:checkUpdates", async (e) => (fromServer(e) ? { value: aw
 ipcMain.handle("desktop:installUpdate", (e) => {
   if (!fromServer(e)) return { error: "generic" };
   if (update.status === "ready") installNow();
-  else if (update.status === "available") void shell.openExternal(`${ORIGIN}/descargar`);
+  else if (update.status === "available") void shell.openExternal(`${CLOUD}/descargar`);
   return { value: true };
+});
+
+/* ---------- where meetings live: this computer or the cloud account (docs/adr/0009) ---------- */
+
+ipcMain.handle("desktop:mode", (e) => (fromServer(e) ? { value: { mode: MODE, cloud: CLOUD, local: local?.options ?? null } } : { error: "generic" }));
+
+ipcMain.handle("desktop:setMode", (e, next: unknown) => {
+  if (!fromServer(e) || (next !== "local" && next !== "cloud")) return { error: "generic" };
+  if (job) return { error: "not_ready" };
+  writeConfig({ mode: next });
+  if (next !== MODE) setTimeout(relaunch, 100);
+  return { value: true };
+});
+
+/** The local language model and the 30 day option; both apply at once, without restarting. */
+ipcMain.handle("desktop:setLocalOptions", async (e, input: unknown) => {
+  if (!fromServer(e) || !local) return { error: "generic" };
+  const o = localOptions(input);
+  if (!o) return { error: "invalid_setting" };
+  writeConfig({ local: o });
+  setLocalLlm(local.running.deps, o.llmUrl, o.llmModel);
+  if (o.deleteAfterDays !== local.options.deleteAfterDays) await setRetentionDays(local.running.deps, o.deleteAfterDays);
+  local.options = o;
+  return { value: o };
+});
+
+/* ---------- phase 2: chosen local meetings go to the cloud account (docs/design/desktop-local-mode.md) ---------- */
+
+const failure = (code: string) => Object.assign(new Error(code), { code });
+const errorOf = async (r: Response) => errorCode(((await r.json().catch(() => ({}))) as { error?: string }).error);
+
+/** The connected cloud account, or null; a session the cloud no longer accepts is forgotten. */
+async function cloudAccount(): Promise<CloudAccount | null> {
+  if (!cloudToken) return null;
+  const r = await cloudApi("/me");
+  if (r.status === 401) {
+    dropToken();
+    return null;
+  }
+  if (!r.ok) throw failure("network");
+  const me = (await r.json()) as CloudAccount;
+  return { email: me.email, maxAudioBytes: me.maxAudioBytes, deleteAudio: Boolean(me.deleteAudio), retentionDays: me.retentionDays };
+}
+
+/** Copies one local meeting to the account: the meeting, its audio, then its transcript, names and minutes. */
+async function uploadMeeting(id: string) {
+  const account = await cloudAccount();
+  if (!account) throw failure("signed_out");
+  const lr = await api(`/meetings/${id}`);
+  if (!lr.ok) throw failure(lr.status === 404 ? "not_found" : "network");
+  const m = (await lr.json()) as LocalMeeting;
+  const created = await cloudApi("/meetings", { method: "POST", body: JSON.stringify({ id, title: m.title, date: m.date, source: m.source, duration: m.duration }) });
+  if (!created.ok) throw failure(await errorOf(created));
+  const plan = uploadPlan(m, account, (await created.json()) as { status: string; hasAudio: boolean });
+  if (typeof plan === "string") throw failure(plan);
+  if (plan.audio === "send") {
+    const audio = await api(`/meetings/${id}/audio`);
+    if (!audio.ok) throw failure("network");
+    const bytes = new Uint8Array(await audio.arrayBuffer());
+    const type = m.audioType || audio.headers.get("Content-Type") || "audio/webm";
+    const up = await cloudApi(`/meetings/${id}/audio`, { method: "PUT", body: bytes, headers: { "Content-Type": type, "X-Audio-Duration": String(m.duration || 0) } });
+    if (!up.ok) throw failure(await errorOf(up));
+  }
+  if (plan.texts) {
+    const r = await cloudApi(`/meetings/${id}/import`, { method: "PUT", body: JSON.stringify(importBody(m)) });
+    if (!r.ok) throw failure(await errorOf(r));
+  }
+  return { audio: plan.audio, texts: plan.texts, retentionDays: account.retentionDays, cloud: CLOUD };
+}
+
+ipcMain.handle("desktop:cloudAccount", async (e) => {
+  if (!fromServer(e)) return { error: "generic" };
+  try {
+    const a = await cloudAccount();
+    return { value: a && { email: a.email, retentionDays: a.retentionDays, cloud: CLOUD } };
+  } catch {
+    return { error: "network" };
+  }
+});
+
+ipcMain.handle("desktop:disconnectCloud", async (e) => {
+  if (!fromServer(e) || MODE !== "local") return { error: "generic" };
+  await cloudApi("/auth/logout", { method: "POST" }).catch(() => {});
+  dropToken();
+  return { value: true };
+});
+
+let uploading = false;
+ipcMain.handle("desktop:upload", async (e, meetingId: unknown) => {
+  if (!fromServer(e) || MODE !== "local") return { error: "generic" };
+  if (!isMeetingId(meetingId)) return { error: "not_found" };
+  if (uploading) return { error: "not_ready" };
+  uploading = true;
+  try {
+    return { value: await uploadMeeting(meetingId) };
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (!code) console.error("upload", (err as Error).message);
+    return { error: code ? errorCode(code) : "network" };
+  } finally {
+    uploading = false;
+  }
 });
 
 /* ---------- app lifecycle ---------- */
@@ -448,17 +693,38 @@ if (!app.requestSingleInstanceLock()) {
   if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient("minuteca", process.execPath, [process.argv[1]]);
   else app.setAsDefaultProtocolClient("minuteca");
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    // The mode stays as first chosen: connecting the cloud account later, to send meetings to it,
+    // must not turn a local app into a cloud one at the next launch.
+    if (!process.env.MINUTECA_MODE && config.mode !== MODE) writeConfig({ mode: MODE });
+    // The cloud session too in local mode: it sends chosen meetings to the account.
     loadToken();
+    if (MODE === "local") {
+      try {
+        await startLocal();
+      } catch (e) {
+        console.error("local server", (e as Error).message);
+        const w = words();
+        const r = await dialog.showMessageBox({ type: "error", message: w.localFailed, detail: (e as Error).message, buttons: [w.useCloud, w.quit], defaultId: 0, cancelId: 1 });
+        if (r.response === 0) {
+          writeConfig({ mode: "cloud" });
+          relaunch();
+        } else app.quit();
+        return;
+      }
+    }
     const ses = session.defaultSession;
     // The page never sees the token: it is added to requests to the server only.
     ses.webRequest.onBeforeSendHeaders({ urls: [`${ORIGIN}/*`] }, (details, done) => {
-      if (token) details.requestHeaders.Authorization = `Bearer ${token}`;
+      const bearer = windowToken();
+      if (bearer && sameOrigin(details.url, ORIGIN)) details.requestHeaders.Authorization = `Bearer ${bearer}`;
       done({ requestHeaders: details.requestHeaders });
     });
-    ses.webRequest.onCompleted({ urls: [`${ORIGIN}/api/auth/logout`, `${ORIGIN}/api/me`] }, (d) => {
-      if (d.url.endsWith("/api/auth/logout") || d.statusCode === 401) dropToken();
-    });
+    if (MODE === "cloud") {
+      ses.webRequest.onCompleted({ urls: [`${ORIGIN}/api/auth/logout`, `${ORIGIN}/api/me`] }, (d) => {
+        if (d.url.endsWith("/api/auth/logout") || d.statusCode === 401) dropToken();
+      });
+    }
     // The microphone, for recording from the web, and nothing else.
     ses.setPermissionRequestHandler((_wc, permission, done, details) => {
       const audioOnly = (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio") !== false;
@@ -488,7 +754,10 @@ if (!app.requestSingleInstanceLock()) {
     app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
   });
   // An update ready on a Mac without a Developer ID goes in when the app quits, like on Windows.
-  app.on("will-quit", () => swapAndQuit(false));
+  app.on("will-quit", () => {
+    swapAndQuit(false);
+    void local?.running.close();
+  });
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Cpu, Download, Loader2, Trash2 } from "lucide-react";
 import { messageFor } from "../lib/api";
-import { chosenLocalModel, desktopBridge, hasLocalModels } from "../lib/desktop";
+import { bridgeErrorCode, chosenLocalModel, desktopBridge, hasLocalModels } from "../lib/desktop";
 import { useI18n } from "../i18n";
 import { useConfirm } from "./Confirm";
 
@@ -22,7 +22,7 @@ export default function LocalModels({ settings, onSettingsChange }) {
 
   const load = useCallback(() => {
     if (!hasLocalModels(bridge)) return;
-    bridge.models().then(setData, (err) => setError(messageFor(err?.code || "engine_failed", 0)));
+    bridge.models().then(setData, (err) => setError(messageFor(bridgeErrorCode(err, "engine_failed"), 0)));
   }, [bridge]);
   useEffect(load, [load]);
 
@@ -37,7 +37,7 @@ export default function LocalModels({ settings, onSettingsChange }) {
     try {
       await fn();
     } catch (err) {
-      setError(t("localModels.failed", { reason: messageFor(err?.code || "engine_failed", 0) }));
+      setError(t("localModels.failed", { reason: messageFor(bridgeErrorCode(err, "engine_failed"), 0) }));
     } finally {
       setBusy(null);
       setProgress(null);

@@ -7,9 +7,17 @@ import { useConfirm } from "./Confirm";
 import LanguageSwitch from "./LanguageSwitch";
 import LlmSettings from "./LlmSettings";
 import DesktopAppCard from "./DesktopAppCard";
+import DesktopModeCard from "./DesktopModeCard";
 import LocalModels from "./LocalModels";
 
 const card = "rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm";
+
+/** How long meetings are kept: in the cloud, or on this computer in the desktop app's local mode. */
+function dataHint(t, me) {
+  if (!me.localMode) return t("settings.dataHint", { days: me.retentionDays });
+  if (me.retentionDays > 0) return t("settings.dataHintLocalDays", { days: me.retentionDays });
+  return t("settings.dataHintLocal");
+}
 const input =
   "min-w-0 basis-full rounded-lg border border-slate-300 bg-surface px-3 py-2.5 font-mono sm:flex-1 sm:basis-0 text-sm text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200";
 
@@ -75,6 +83,8 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
           {error}
         </p>
       )}
+
+      <DesktopModeCard onMeChange={onMeChange} />
 
       <section className={card}>
         <h2 className="font-semibold text-slate-900">{t("settings.providers")}</h2>
@@ -236,7 +246,23 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
 
       <section className={card}>
         <h2 className="font-semibold text-slate-900">{t("settings.data")}</h2>
-        <p className="mt-1 text-sm text-slate-600">{t("settings.dataHint", { days: me.retentionDays })}</p>
+        <p className="mt-1 text-sm text-slate-600">{dataHint(t, me)}</p>
+        {/* Deleting the cloud copy of the audio means nothing when there is no cloud (desktop local mode). */}
+        {!me.localMode && (
+          <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 p-3">
+            <input
+              type="checkbox"
+              checked={Boolean(me.deleteAudio)}
+              disabled={busy !== null}
+              onChange={(e) => run("audio", () => api("/me/audio", { method: "PUT", body: { deleteAudio: e.target.checked } }))}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-indigo-600"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-slate-800">{t("settings.deleteAudio")}</span>
+              <span className="block text-xs text-slate-500">{t("settings.deleteAudioHint")}</span>
+            </span>
+          </label>
+        )}
         <a
           href="/api/export"
           className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -248,10 +274,12 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
       <section className={card}>
         <h2 className="font-semibold text-slate-900">{t("settings.account")}</h2>
         <dl className="mt-3 space-y-3 text-sm">
-          <div className="flex items-center justify-between gap-3">
-            <dt className="text-slate-500">{t("settings.email")}</dt>
-            <dd className="truncate font-medium text-slate-900">{me.email}</dd>
-          </div>
+          {!me.localMode && (
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-slate-500">{t("settings.email")}</dt>
+              <dd className="truncate font-medium text-slate-900">{me.email}</dd>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-3">
             <dt className="text-slate-500">{t("common.interfaceLanguage")}</dt>
             <dd>
@@ -263,9 +291,12 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
           <a href="https://lzno.app" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">
             <ExternalLink className="h-4 w-4" /> {t("settings.about")}
           </a>
-          <button type="button" onClick={onSignOut} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50">
-            <LogOut className="h-4 w-4" /> {t("app.signOut")}
-          </button>
+          {/* The desktop app's local mode has nobody to sign out (docs/adr/0009). */}
+          {!me.localMode && (
+            <button type="button" onClick={onSignOut} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50">
+              <LogOut className="h-4 w-4" /> {t("app.signOut")}
+            </button>
+          )}
         </div>
       </section>
     </div>

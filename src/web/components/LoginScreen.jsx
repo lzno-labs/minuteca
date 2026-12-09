@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Loader2, Mail, Mic } from "lucide-react";
 import { api } from "../lib/api";
-import { desktopBridge } from "../lib/desktop";
+import { desktopBridge, hasModes } from "../lib/desktop";
 import { useI18n } from "../i18n";
 import LanguageSwitch from "./LanguageSwitch";
 
@@ -78,6 +78,12 @@ export default function LoginScreen() {
       )}
       {error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
       <p className="mt-6 text-xs text-slate-400">{t("login.retention")}</p>
+      {/* The desktop app also works without an account (docs/adr/0009); it restarts in that mode. */}
+      {hasModes(desktopBridge()) && (
+        <button type="button" onClick={() => desktopBridge().setMode("local").catch(() => {})} className="mt-4 text-sm font-medium text-indigo-700 hover:underline">
+          {t("desktopMode.useLocal")}
+        </button>
+      )}
     </Shell>
   );
 }

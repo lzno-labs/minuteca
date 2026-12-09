@@ -10,9 +10,10 @@ import { isLlmProvider, LLM_PROVIDERS, LlmError, MODEL_RE, type LlmAdapter, type
 import { autoMinutes, autoNames, generateMinutes, MinutesError, modelFor, reviseMinutes, suggestSpeakers, type MinutesDeps } from "./minutes.ts";
 import type { Limiter } from "./limits.ts";
 import type { Mail } from "./mail/mail.ts";
-import { AUTO_STEPS, isAutoStep, isConsentId, monthOf, type MeetingRow, type MinutesRow, type Role, type Store, type TranscriptVersionRow, type User } from "./storage/store.ts";
+import { AUTO_STEPS, type ImportedMinutes, isAutoStep, isConsentId, KEEP, MAX_MINUTES_VERSIONS, monthOf, type MeetingRow, type MinutesRow, type Role, type Store, type TranscriptVersionRow, type User } from "./storage/store.ts";
 import {
   completeFromCallback,
+  dropAudioIfAsked,
   finishTranscript,
   hostedRemainingSeconds,
   jobByToken,
@@ -85,6 +86,8 @@ export function minutesJson(m: MinutesRow | null) {
 }
 /** D1 stores values of up to 2 MB; a 6 hour meeting is about 1 MB in our format. */
 const MAX_TRANSCRIPT_BYTES = 1_900_000;
+/** A meeting sent whole from the desktop app: its transcript and every version of its minutes. */
+const MAX_IMPORT_BYTES = 4_500_000;
 
 const CSP = [
   "default-src 'self'",
@@ -101,6 +104,36 @@ const CSP = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
+
+/** Voice names as the person typed them ({ "0": "Ana" }); null when the shape is wrong. */
+export function speakerNamesFrom(v: unknown): Record<string, string> | null {
+  if (v === undefined || v === null) return {};
+  if (typeof v !== "object" || Array.isArray(v)) return null;
+  const names: Record<string, string> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (!/^\d{1,2}$/.test(k) || typeof x !== "string") return null;
+    const name = x.trim().slice(0, 100);
+    if (name) names[k] = name;
+  }
+  return names;
+}
+
+/** Versions of the minutes sent with a meeting; null when one is not something minuteca would have made. */
+export function importedMinutesFrom(v: unknown, now: number): ImportedMinutes[] | null {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > MAX_MINUTES_VERSIONS) return null;
+  const out: ImportedMinutes[] = [];
+  for (const item of v) {
+    const x = (item ?? {}) as Record<string, unknown>;
+    const created = Date.parse(String(x.createdAt));
+    const updated = Date.parse(String(x.updatedAt ?? x.createdAt));
+    if (typeof x.body !== "string" || !x.body.trim() || x.body.length > MAX_MINUTES) return null;
+    if (!isLlmProvider(x.provider) || typeof x.model !== "string" || !MODEL_RE.test(x.model)) return null;
+    if (!Number.isFinite(created) || created > now + 86_400_000) return null;
+    out.push({ body: x.body, provider: x.provider, model: x.model, edited: x.edited === true, createdAt: created, updatedAt: Number.isFinite(updated) ? Math.min(updated, now) : created });
+  }
+  return out;
+}
 
 export function meetingJson(m: MeetingRow) {
   let speakerNames: Record<string, string> = {};
@@ -127,7 +160,8 @@ export function meetingJson(m: MeetingRow) {
     // Steps the app runs on its own once the transcript is here (docs/design/automatic-minutes-and-revisions.md).
     autoPending: m.status === "done" ? AUTO_STEPS.filter((s) => (m.auto_pending ?? "").split(",").includes(s)) : [],
     createdAt: new Date(m.created_at).toISOString(),
-    expiresAt: new Date(m.expires_at).toISOString(),
+    // null: kept until the person deletes it (desktop local mode).
+    expiresAt: m.expires_at >= KEEP ? null : new Date(m.expires_at).toISOString(),
   };
 }
 
@@ -164,6 +198,14 @@ export function createApp(deps: Deps) {
     }
   };
 
+  // The desktop app's own server answers only requests addressed to it, so a web page cannot reach
+  // it through a name that points at this computer (DNS rebinding). docs/adr/0009-desktop-local-mode.md
+  const localHost = config.localMode ? new URL(config.origin).host : null;
+  app.use("*", async (c, next) => {
+    if (localHost && (c.req.header("Host") ?? new URL(c.req.url).host) !== localHost) return c.text("", 421);
+    await next();
+  });
+
   app.use("*", async (c, next) => {
     c.set("lang", pickLanguage(c.req.header("Accept-Language")));
     await next();
@@ -187,6 +229,8 @@ export function createApp(deps: Deps) {
   };
 
   app.post("/api/auth/link", async (c) => {
+    // The desktop app's own server has one person, made by the app: nobody signs in by email.
+    if (config.localMode) return err(c, 403, "local_mode");
     const b = await body<{ email: string; client: string; challenge: string; device: string }>(c);
     const email = String(b.email ?? "").trim().toLowerCase();
     const client = b.client === "app" ? "app" : "web";
@@ -297,6 +341,7 @@ export function createApp(deps: Deps) {
       provider: user.provider,
       consents: user.consents,
       keysEnabled: Boolean(deps.vault),
+      deleteAudio: user.deleteAudio,
       providers: PROVIDERS.map((id) => {
         const k = keys.find((x) => x.provider === id);
         return { id, ownKey: k ? { last4: k.last4, addedAt: new Date(k.created_at).toISOString() } : null, hosted: hostedOn && Boolean(deps.hosted?.key(id)) };
@@ -326,6 +371,7 @@ export function createApp(deps: Deps) {
       },
       retentionDays: config.retentionDays,
       maxAudioBytes: config.maxAudioBytes,
+      localMode: config.localMode,
     });
   });
 
@@ -334,6 +380,14 @@ export function createApp(deps: Deps) {
     if (!isProvider(p)) return err(c, 400, "invalid_provider");
     await store.setProvider(c.get("user").id, p);
     return c.json({ ok: true });
+  });
+
+  /** Delete the cloud copy of the audio once its transcript is saved (docs/design/delete-cloud-audio.md). */
+  authed.put("/me/audio", async (c) => {
+    const b = await body<{ deleteAudio: unknown }>(c);
+    if (typeof b.deleteAudio !== "boolean") return err(c, 400, "invalid_setting");
+    await store.setDeleteAudio(c.get("user").id, b.deleteAudio);
+    return c.json({ deleteAudio: b.deleteAudio });
   });
 
   /** Permission to send audio to a provider: nothing leaves towards an AI without it. */
@@ -603,6 +657,33 @@ export function createApp(deps: Deps) {
       return err(c, 400, "invalid_transcript");
     }
     await store.finishLocal(m.id, t, deps.now());
+    await dropAudioIfAsked(tdeps, m);
+    return c.json(meetingJson((await ownMeeting(c))!));
+  });
+
+  /**
+   * A meeting from the desktop app's local mode, sent to the person's account on their request
+   * (docs/design/desktop-local-mode.md, phase 2): the transcript, voice names and minutes it already
+   * has. The app creates the meeting and uploads its audio first; nothing is paid or run here.
+   */
+  authed.put("/meetings/:id/import", async (c) => {
+    const m = await ownMeeting(c);
+    if (!m) return err(c, 404, "not_found");
+    if (m.status === "done") return err(c, 409, "already_uploaded");
+    if (m.status === "transcribing" || m.status === "converting") return err(c, 409, "not_ready");
+    if (Number(c.req.header("Content-Length") ?? 0) > MAX_IMPORT_BYTES) return err(c, 413, "too_large");
+    const b = await body<{ transcript: unknown; speakerNames: unknown; minutes: unknown }>(c);
+    const t = b.transcript;
+    if (!isTranscript(t) || !(isProvider(t.provider) || (t.provider as string) === "local") || t.blocks.length > 50_000 || (!t.blocks.length && !t.duration)) {
+      return err(c, 400, "invalid_transcript");
+    }
+    if (JSON.stringify(t).length > MAX_TRANSCRIPT_BYTES) return err(c, 413, "too_large");
+    const names = speakerNamesFrom(b.speakerNames);
+    if (!names) return err(c, 400, "invalid_speakers");
+    const minutes = importedMinutesFrom(b.minutes, deps.now());
+    if (!minutes) return err(c, 400, "invalid_minutes");
+    if (!(await store.importTranscript(m.user_id, m.id, t, names, minutes))) return err(c, 409, "already_uploaded");
+    await dropAudioIfAsked(tdeps, m);
     return c.json(meetingJson((await ownMeeting(c))!));
   });
 
@@ -724,7 +805,7 @@ export function createApp(deps: Deps) {
       format: "minuteca-export",
       version: 1,
       exportedAt: new Date(deps.now()).toISOString(),
-      account: { email: user.email, role: user.role, provider: user.provider, consents: user.consents, languageModel: user.llmProvider, minutesInstructions: user.minutesInstructions, automatic: user.autoSteps, keys: (await store.providerKeys(user.id)).map((k) => ({ provider: k.provider, last4: k.last4 })) },
+      account: { email: user.email, role: user.role, provider: user.provider, consents: user.consents, languageModel: user.llmProvider, minutesInstructions: user.minutesInstructions, automatic: user.autoSteps, deleteAudio: user.deleteAudio, keys: (await store.providerKeys(user.id)).map((k) => ({ provider: k.provider, last4: k.last4 })) },
       usage: await store.usageOf(user.id),
       languageModelUsage: await store.llmUsageOf(user.id),
       meetings: [],

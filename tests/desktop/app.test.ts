@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   accessToken, bundleOf, challengeOf, errorCode, externalAllowed, isMeetingId, linkInArgs, macArchive, newVerifier, releaseFileUrl, replaceable, sameOrigin,
   serverOrigin, SWAP_SCRIPT, toFloat32, toInt16, pickMode, LOCAL_PORTS, portsToTry, localOptions, localEnv, DEFAULT_LOCAL_OPTIONS,
+  uploadPlan, importBody, type LocalMeeting,
 } from "../../desktop/app/core.ts";
 import { challengeMatches } from "../../src/server/crypto.ts";
 
@@ -176,5 +177,46 @@ describe("local mode (docs/adr/0009)", () => {
     expect(env.MINUTECA_LLM_LOCAL_URL).toBeUndefined();
     const withLlm = localEnv(47616, { llmUrl: "http://localhost:1234/v1", llmModel: "", deleteAfterDays: 30 }, "", "0.1.4");
     expect(withLlm).toMatchObject({ MINUTECA_RETENTION_DAYS: "30", MINUTECA_LLM_LOCAL_URL: "http://localhost:1234/v1", MINUTECA_LLM_LOCAL_MODEL: "llama3.1", MINUTECA_TZ: "America/Costa_Rica" });
+  });
+});
+
+describe("sending a local meeting to the cloud account (phase 2)", () => {
+  const meeting = (over: Partial<LocalMeeting> = {}): LocalMeeting => ({
+    id: "m1", title: "Junta", date: "2026-12-09T15:00:00Z", source: "web", status: "done", duration: 60, hasAudio: true, audioType: "audio/webm", audioBytes: 1000,
+    speakerNames: { "0": "Ana" }, transcript: { blocks: [] },
+    minutesVersions: [{ body: "# M", provider: "local", model: "qwen3:8b", edited: false, createdAt: "2026-12-09T16:00:00.000Z", updatedAt: "2026-12-09T16:00:00.000Z" }],
+    ...over,
+  });
+  const account = { email: "ana@example.org", maxAudioBytes: 95 * 2 ** 20, deleteAudio: false, retentionDays: 30 };
+  const fresh = { status: "created", hasAudio: false };
+
+  it("sends the audio and the texts of a transcribed meeting", () => {
+    expect(uploadPlan(meeting(), account, fresh)).toEqual({ audio: "send", texts: true });
+  });
+
+  it("leaves the audio here when the cloud would not keep it, and sends the texts", () => {
+    expect(uploadPlan(meeting({ audioBytes: 200 * 2 ** 20 }), account, fresh)).toEqual({ audio: "too_large", texts: true });
+    expect(uploadPlan(meeting(), { ...account, deleteAudio: true }, fresh)).toEqual({ audio: "deleted", texts: true });
+    expect(uploadPlan(meeting({ hasAudio: false }), account, fresh)).toEqual({ audio: "none", texts: true });
+  });
+
+  it("finishes an upload cut halfway, and refuses one already done", () => {
+    expect(uploadPlan(meeting(), account, { status: "uploaded", hasAudio: true })).toEqual({ audio: "there", texts: true });
+    expect(uploadPlan(meeting(), account, { status: "done", hasAudio: true })).toBe("already_uploaded");
+  });
+
+  it("sends only the audio of a meeting not transcribed yet, so the cloud can transcribe it", () => {
+    expect(uploadPlan(meeting({ status: "uploaded", transcript: null }), account, fresh)).toEqual({ audio: "send", texts: false });
+    expect(uploadPlan(meeting({ status: "uploaded", transcript: null, audioBytes: 200 * 2 ** 20 }), account, fresh)).toBe("too_large");
+    expect(uploadPlan(meeting({ status: "created", transcript: null, hasAudio: false }), account, fresh)).toBe("not_ready");
+    expect(uploadPlan(meeting({ status: "transcribing" }), account, fresh)).toBe("not_ready");
+  });
+
+  it("sends the transcript, the names and every version of the minutes", () => {
+    expect(importBody(meeting())).toEqual({
+      transcript: { blocks: [] },
+      speakerNames: { "0": "Ana" },
+      minutes: [{ body: "# M", provider: "local", model: "qwen3:8b", edited: false, createdAt: "2026-12-09T16:00:00.000Z", updatedAt: "2026-12-09T16:00:00.000Z" }],
+    });
   });
 });

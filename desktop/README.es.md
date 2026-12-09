@@ -6,7 +6,7 @@ La app de minuteca para Mac y Windows ([ADR 0005](../docs/adr/0005-desktop-app-a
 
 Funciona en uno de dos modos, que eliges en Ajustes, «Dónde se guardan tus reuniones» ([ADR 0009](../docs/adr/0009-desktop-local-mode.md), [diseño](../docs/design/desktop-local-mode.md)):
 
-- **En esta computadora** (el predeterminado desde la 0.1.4, sin cuenta): la app corre el servidor del núcleo en `127.0.0.1` y guarda reuniones, audios y claves en su carpeta de datos (`local/`). Los proveedores reciben el audio solo con tu propia clave y tu permiso; un modelo de lenguaje local (Ollama, LM Studio) puede nombrar las voces y escribir minutas.
+- **En esta computadora** (el predeterminado desde la 0.1.4, sin cuenta): la app corre el servidor del núcleo en `127.0.0.1` y guarda reuniones, audios y claves en su carpeta de datos (`local/`). Los proveedores reciben el audio solo con tu propia clave y tu permiso; un modelo de lenguaje local (Ollama, LM Studio) puede nombrar las voces y escribir minutas. «Subir a mi cuenta» manda la reunión que elijas a tu cuenta en la nube, una vez conectada en Ajustes.
 - **Mi cuenta en la nube:** la ventana muestra tu servidor de minuteca (minuteca.lzno.app si no eliges otro) después de entrar con un enlace por correo. Una app que ya había entrado conserva este modo al actualizarse.
 
 ## Instalar

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileAudio, Loader2, MoreHorizontal, RotateCcw, Smartphone, Trash2 } from "lucide-react";
+import { CloudUpload, FileAudio, Loader2, MoreHorizontal, RotateCcw, Smartphone, Trash2 } from "lucide-react";
+import { messageFor } from "../lib/api";
 import { audioUrl, getAudioBlob, refreshMeetings, removeMeetingAudio, updateMeetingMeta, updateSpeakers, useMeeting } from "../lib/cloud";
+import { bridgeErrorCode, desktopBridge, hasUpload, hostOf, uploadNotes } from "../lib/desktop";
 import { convertMeeting } from "../lib/convert";
 import { audioExtension, fileBaseName, formatDuration } from "../lib/format";
 import { downloadBlob } from "../lib/browser";
@@ -33,6 +35,7 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
   const [currentTime, setCurrentTime] = useState(-1);
   const [tab, setTab] = useState(null); // "transcript" | "minutes"; null = minutes if they exist
   const [again, setAgain] = useState(false); // choosing a provider to transcribe a finished meeting again
+  const [upload, setUpload] = useState(null); // desktop local mode: { busy } | { notes } | { error }
 
   const flush = useCallback(() => {
     clearTimeout(timer.current);
@@ -143,6 +146,31 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
     downloadBlob(blob, `${fileBaseName(meeting.title)}.${audioExtension(meeting.audioType || blob.type)}`);
   };
 
+  // Desktop local mode: a copy of this meeting to the cloud account, on request (docs/design/desktop-local-mode.md).
+  const bridge = desktopBridge();
+  const canUpload = Boolean(me?.localMode) && hasUpload(bridge);
+  const uploadToCloud = async () => {
+    let account;
+    try {
+      account = await bridge.cloudAccount();
+    } catch (err) {
+      setUpload({ error: messageFor(bridgeErrorCode(err, "network"), 0) });
+      return;
+    }
+    if (!account) {
+      if (await confirm({ title: t("desktopMode.connectFirstTitle"), body: t("desktopMode.connectFirstBody"), confirmLabel: t("desktopMode.openSettings") })) onOpenSettings?.();
+      return;
+    }
+    const body = t("desktopMode.uploadBody", { email: account.email, host: hostOf(account.cloud), days: account.retentionDays });
+    if (!(await confirm({ title: t("desktopMode.uploadTitle", { title: meeting.title }), body, confirmLabel: t("desktopMode.uploadConfirm") }))) return;
+    setUpload({ busy: true });
+    try {
+      setUpload({ notes: uploadNotes(await bridge.uploadMeeting(meetingId)) });
+    } catch (err) {
+      setUpload({ error: messageFor(bridgeErrorCode(err), 0) });
+    }
+  };
+
   const meta = [
     date.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" }) + ", " + date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" }),
     meeting.duration > 0 ? formatDuration(meeting.duration) : null,
@@ -182,6 +210,7 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
             label={t("meeting.more")}
             icon={MoreHorizontal}
             items={[
+              { label: t("desktopMode.upload"), icon: CloudUpload, onClick: uploadToCloud, hidden: !canUpload || Boolean(upload?.busy) },
               { label: t("transcribe.again"), icon: RotateCcw, onClick: () => setAgain(true), hidden: !meeting.hasAudio || !done },
               { label: t("exportBar.audioFile"), icon: FileAudio, onClick: downloadAudio, hidden: !meeting.hasAudio },
               { label: t("exportBar.removeAudio"), icon: Trash2, onClick: removeAudio, hidden: !meeting.hasAudio || !done },
@@ -197,6 +226,21 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
         {footnote.length > 0 && (
           <p className={`text-xs ${expiresIn !== null && expiresIn <= 5 ? "text-amber-700" : "text-slate-400"}`} title={expiresIn !== null ? t("meeting.retention") : undefined}>
             {footnote.join(" · ")}
+          </p>
+        )}
+        {upload?.busy && (
+          <p role="status" className="flex items-center gap-2 text-sm text-slate-600">
+            <Loader2 className="h-4 w-4 animate-spin" /> {t("desktopMode.uploading")}
+          </p>
+        )}
+        {upload?.error && (
+          <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">
+            {upload.error}
+          </p>
+        )}
+        {upload?.notes && (
+          <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            {upload.notes.map((n) => t(n.key, n.values)).join(" ")}
           </p>
         )}
       </header>

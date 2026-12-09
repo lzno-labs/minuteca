@@ -135,6 +135,16 @@ export interface MeetingRow {
 
 export type KeySource = "own" | "hosted";
 
+/** A version of the minutes sent with a meeting from the desktop app (times in ms). */
+export interface ImportedMinutes {
+  body: string;
+  provider: string;
+  model: string;
+  edited: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 const DAY = 86_400_000;
 /** expires_at of meetings kept until the person deletes them (retention 0, desktop local mode). */
 export const KEEP = Number.MAX_SAFE_INTEGER;
@@ -371,6 +381,31 @@ export class Store {
         params: [t.duration, t.language, id],
       },
     ]);
+  }
+  /**
+   * A meeting transcribed elsewhere, sent whole by the desktop app's local mode (docs/design/desktop-local-mode.md):
+   * its transcript, voice names and minutes, as they were. Nothing was paid here and nothing runs on its own.
+   * False when the meeting is not waiting for a transcript (already done, or a job is running).
+   */
+  async importTranscript(userId: string, id: string, t: Transcript, speakerNames: Record<string, string>, minutes: ImportedMinutes[]): Promise<boolean> {
+    const row = await this.db.first<{ status: MeetingStatus }>("SELECT status FROM meetings WHERE id = ? AND user_id = ?", [id, userId]);
+    if (!row || !["created", "uploaded", "error"].includes(row.status)) return false;
+    await this.db.batch([
+      { sql: "INSERT INTO transcripts (meeting_id, body) VALUES (?, ?) ON CONFLICT(meeting_id) DO UPDATE SET body = excluded.body", params: [id, JSON.stringify(t)] },
+      {
+        sql: `UPDATE meetings SET status = 'done', error = NULL, provider = ?, key_source = NULL, duration = ?, language = ?, speaker_names = ?, job_id = NULL, job_token_hash = NULL, auto_pending = '' WHERE id = ? AND user_id = ?`,
+        params: [t.provider, t.duration, t.language, JSON.stringify(speakerNames), id, userId],
+      },
+      // Oldest first, so the newest keeps the highest id, as when they were made.
+      ...[...minutes]
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .slice(-MAX_MINUTES_VERSIONS)
+        .map((m) => ({
+          sql: "INSERT INTO minutes (meeting_id, body, provider, model, edited, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          params: [id, m.body, m.provider, m.model, m.edited ? 1 : 0, m.createdAt, Math.max(m.createdAt, m.updatedAt)],
+        })),
+    ]);
+    return true;
   }
   /** A failed transcription; a meeting that had a transcript keeps it (and its provider), with the error noted. */
   async failMeeting(id: string, error: string) {

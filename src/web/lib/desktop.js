@@ -72,3 +72,15 @@ export function bridgeErrorCode(err, fallback = "generic") {
   const m = typeof err?.message === "string" ? err.message : "";
   return /^[a-z][a-z_]{1,39}$/.test(m) ? m : fallback;
 }
+
+/** Desktop app 0.1.4 and later send chosen local meetings to the cloud account (phase 2 of docs/adr/0009). */
+export const hasUpload = (bridge) => Boolean(bridge && typeof bridge.uploadMeeting === "function" && typeof bridge.cloudAccount === "function");
+
+/** The message after a meeting went to the account: where to open it, and why its audio stayed here, if it did. */
+export function uploadNotes(result) {
+  const host = hostOf(result?.cloud);
+  const notes = [result?.texts ? { key: "desktopMode.uploaded", values: { host } } : { key: "desktopMode.uploadedAudioOnly", values: { host } }];
+  if (result?.audio === "too_large") notes.push({ key: "desktopMode.noAudioTooLarge", values: {} });
+  if (result?.audio === "deleted") notes.push({ key: "desktopMode.noAudioDeleted", values: {} });
+  return notes;
+}

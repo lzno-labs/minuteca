@@ -6,7 +6,7 @@ The minuteca app for Mac and Windows ([ADR 0005](../docs/adr/0005-desktop-app-an
 
 It works in one of two modes, chosen in Settings, "Dónde se guardan tus reuniones" ([ADR 0009](../docs/adr/0009-desktop-local-mode.md), [design](../docs/design/desktop-local-mode.md)):
 
-- **En esta computadora** (the default from 0.1.4, without an account): the app runs the core's own server on `127.0.0.1` and keeps meetings, audio and keys in its data folder (`local/`). Providers get the audio only with the person's own key and permission; a local language model (Ollama, LM Studio) can name voices and write minutes.
+- **En esta computadora** (the default from 0.1.4, without an account): the app runs the core's own server on `127.0.0.1` and keeps meetings, audio and keys in its data folder (`local/`). Providers get the audio only with the person's own key and permission; a local language model (Ollama, LM Studio) can name voices and write minutes. "Subir a mi cuenta" sends a chosen meeting to the cloud account, once connected in Settings.
 - **Mi cuenta en la nube:** the window shows the person's minuteca server (minuteca.lzno.app by default) after an email sign-in. An app already signed in keeps this mode when it updates.
 
 ## Install

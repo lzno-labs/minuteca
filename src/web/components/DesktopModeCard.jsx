@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Check, Cloud, HardDrive, Loader2 } from "lucide-react";
+import { Check, Cloud, HardDrive, Loader2, Mail } from "lucide-react";
 import { messageFor } from "../lib/api";
-import { bridgeErrorCode, desktopBridge, hasModes, hostOf } from "../lib/desktop";
+import { bridgeErrorCode, desktopBridge, hasModes, hasUpload, hostOf } from "../lib/desktop";
 import { useI18n } from "../i18n";
 import { useConfirm } from "./Confirm";
 
@@ -120,6 +120,8 @@ export default function DesktopModeCard({ onMeChange }) {
         <>
           <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">{t("desktopMode.backup")}</p>
 
+          {hasUpload(bridge) && <CloudAccount bridge={bridge} host={hostOf(state.cloud)} />}
+
           <form
             className="mt-5"
             onSubmit={(e) => {
@@ -169,5 +171,102 @@ export default function DesktopModeCard({ onMeChange }) {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * Local mode, phase 2: the cloud account the person sends chosen meetings to. Signing in is the same
+ * email link as the cloud mode; the app keeps that session to itself and the window stays local.
+ */
+function CloudAccount({ bridge, host }) {
+  const { t } = useI18n();
+  const [account, setAccount] = useState(undefined); // undefined: loading; null: not connected
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const load = () => bridge.cloudAccount().then(setAccount, (err) => {
+      setAccount(null);
+      setError(messageFor(bridgeErrorCode(err, "network"), 0));
+    });
+    load();
+    return bridge.onCloud?.(() => {
+      setSent(false);
+      load();
+    });
+  }, [bridge]);
+
+  const act = async (fn) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(messageFor(bridgeErrorCode(err), 0));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-5">
+      <h3 className="text-sm font-semibold text-slate-900">{t("desktopMode.accountTitle")}</h3>
+      <p className="mt-1 text-xs text-slate-500">{t("desktopMode.accountHint")}</p>
+      {account === undefined ? (
+        <Loader2 className="mt-3 h-4 w-4 animate-spin text-slate-400" />
+      ) : account ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
+            <Cloud className="h-3.5 w-3.5" /> {t("desktopMode.accountConnected", { email: account.email })}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => act(async () => {
+              await bridge.disconnectCloud();
+              setAccount(null);
+            })}
+            className="rounded-lg px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-60"
+          >
+            {t("desktopMode.disconnect")}
+          </button>
+        </div>
+      ) : sent ? (
+        <p className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">
+          <Mail className="h-4 w-4 shrink-0" /> {t("desktopMode.linkSent")}
+        </p>
+      ) : (
+        <form
+          className="mt-3 flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            act(async () => {
+              await bridge.requestLink(email.trim());
+              setSent(true);
+            });
+          }}
+        >
+          <label className="block min-w-0 flex-1 text-xs font-medium text-slate-600">
+            {t("login.email")}
+            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
+          </label>
+          <button
+            type="submit"
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />} {t("desktopMode.connect")}
+          </button>
+          <p className="w-full text-xs text-slate-500">{host}</p>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-rose-700">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

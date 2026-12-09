@@ -417,7 +417,8 @@
     "llm_rejected": "The provider rejected the request. If you changed the model in Settings, try the default one.",
     "llm_overloaded": "The provider is overloaded or failed on its side. Try again in a few minutes.",
     "invalid_setting": "Invalid setting.",
-    "local_mode": "This app keeps your meetings on the computer, without an account."
+    "local_mode": "This app keeps your meetings on the computer, without an account.",
+    "already_uploaded": "This meeting is already in your account."
   },
   "mail": {
     "signIn": {
@@ -622,7 +623,25 @@
     "deleteAfterTitle": "Delete meetings after 30 days?",
     "deleteAfterBody": "Meetings older than 30 days will be deleted from this computer in the next few minutes, and cannot be recovered.",
     "deleteAfterConfirm": "Delete after 30 days",
-    "useLocal": "Use minuteca without an account, on this computer"
+    "useLocal": "Use minuteca without an account, on this computer",
+    "accountTitle": "Your cloud account",
+    "accountHint": "To upload the meetings you choose and see them on the web and your phone. Everything else stays here.",
+    "accountConnected": "Connected as {email}",
+    "disconnect": "Disconnect",
+    "connect": "Email me a link",
+    "linkSent": "Check your email and open the link on this computer.",
+    "upload": "Upload to my account",
+    "uploadTitle": "Upload “{title}” to your account?",
+    "uploadBody": "It is copied to the account {email} at {host}: the audio, the transcript, the voice names and the minutes. There it is deleted after {days} days, like every meeting in the cloud. What is on this computer does not change.",
+    "uploadConfirm": "Upload",
+    "uploading": "Uploading to your account…",
+    "connectFirstTitle": "Connect your account first",
+    "connectFirstBody": "To upload meetings, sign in to your minuteca account in Settings, “Where your meetings are kept”.",
+    "openSettings": "Go to Settings",
+    "uploaded": "Uploaded to your account. Open it at {host}.",
+    "uploadedAudioOnly": "Uploaded to your account with its audio. Transcribe it there, at {host}.",
+    "noAudioTooLarge": "The audio was not uploaded: it is larger than the cloud accepts.",
+    "noAudioDeleted": "The audio was not uploaded: your account deletes it once transcribed."
   },
   "llmChoice": {
     "with": "With",

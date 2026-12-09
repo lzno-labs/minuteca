@@ -45,7 +45,7 @@ Option 1, as a mode next to the cloud one.
 ## Consequences
 
 - In local mode nothing reaches minuteca's servers. The audio only leaves the computer towards a provider the person chose, with their own key, and only after their permission (ADR-0002).
-- **No sync in this first step:** each mode has its own meetings. Sending chosen meetings to the cloud account comes next, as a separate change.
+- **No sync:** each mode has its own meetings. From local mode the person can send a chosen meeting to their cloud account, one way, with its audio, transcript, names and minutes (`PUT /api/meetings/:id/import`; docs/design/desktop-local-mode.md, phase 2).
 - **Backups are the person's own:** "Descargar todos mis datos" gives a JSON file. A lost computer is lost data.
 - The app grows by the web build, a few MB.
 - iPhone recordings still go to the cloud.

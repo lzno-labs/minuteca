@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bridgeErrorCode, chosenLocalModel, desktopBridge, detectOs, hasLocalModels, hasModes, hostOf, installerFile, installerUrl, progressText } from "../../src/web/lib/desktop";
+import { bridgeErrorCode, chosenLocalModel, desktopBridge, detectOs, hasLocalModels, hasModes, hasUpload, hostOf, installerFile, installerUrl, progressText, uploadNotes } from "../../src/web/lib/desktop";
 
 describe("desktop bridge", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -56,5 +56,20 @@ describe("bridgeErrorCode", () => {
     expect(hasModes({ mode: () => {}, setMode: () => {} })).toBe(true);
     expect(hostOf("https://minuteca.lzno.app")).toBe("minuteca.lzno.app");
     expect(hostOf("http://127.0.0.1:8787")).toBe("127.0.0.1:8787");
+  });
+});
+
+describe("uploading a local meeting", () => {
+  it("knows desktop apps that can send meetings to the account", () => {
+    expect(hasUpload({ mode: () => {} })).toBe(false);
+    expect(hasUpload({ uploadMeeting: () => {}, cloudAccount: () => {} })).toBe(true);
+  });
+
+  it("says where the meeting went and why its audio stayed here", () => {
+    const cloud = "https://minuteca.lzno.app";
+    expect(uploadNotes({ texts: true, audio: "send", cloud })).toEqual([{ key: "desktopMode.uploaded", values: { host: "minuteca.lzno.app" } }]);
+    expect(uploadNotes({ texts: true, audio: "too_large", cloud }).map((n) => n.key)).toEqual(["desktopMode.uploaded", "desktopMode.noAudioTooLarge"]);
+    expect(uploadNotes({ texts: true, audio: "deleted", cloud }).map((n) => n.key)).toEqual(["desktopMode.uploaded", "desktopMode.noAudioDeleted"]);
+    expect(uploadNotes({ texts: false, audio: "send", cloud }).map((n) => n.key)).toEqual(["desktopMode.uploadedAudioOnly"]);
   });
 });

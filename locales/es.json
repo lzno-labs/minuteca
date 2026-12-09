@@ -417,7 +417,8 @@
     "llm_rejected": "El proveedor rechazó la solicitud. Si cambiaste el modelo en Ajustes, prueba con el predeterminado.",
     "llm_overloaded": "El proveedor está saturado o falló de su lado. Intenta de nuevo en unos minutos.",
     "invalid_setting": "Ajuste no válido.",
-    "local_mode": "Esta app guarda tus reuniones en la computadora, sin cuenta."
+    "local_mode": "Esta app guarda tus reuniones en la computadora, sin cuenta.",
+    "already_uploaded": "Esta reunión ya está en tu cuenta."
   },
   "mail": {
     "signIn": {
@@ -622,7 +623,25 @@
     "deleteAfterTitle": "¿Eliminar las reuniones a los 30 días?",
     "deleteAfterBody": "Las reuniones con más de 30 días se eliminarán de esta computadora en los próximos minutos, y no se pueden recuperar.",
     "deleteAfterConfirm": "Eliminar a los 30 días",
-    "useLocal": "Usar minuteca sin cuenta, en esta computadora"
+    "useLocal": "Usar minuteca sin cuenta, en esta computadora",
+    "accountTitle": "Tu cuenta en la nube",
+    "accountHint": "Para subir las reuniones que elijas y verlas en la web y el teléfono. Todo lo demás se queda aquí.",
+    "accountConnected": "Conectada como {email}",
+    "disconnect": "Desconectar",
+    "connect": "Enviarme un enlace",
+    "linkSent": "Revisa tu correo y abre el enlace en esta computadora.",
+    "upload": "Subir a mi cuenta",
+    "uploadTitle": "¿Subir «{title}» a tu cuenta?",
+    "uploadBody": "Se copia a la cuenta {email} en {host}: el audio, la transcripción, los nombres de las voces y las minutas. Allá se borra sola a los {days} días, como todas las reuniones de la nube. Lo que está en esta computadora no cambia.",
+    "uploadConfirm": "Subir",
+    "uploading": "Subiendo a tu cuenta…",
+    "connectFirstTitle": "Conecta tu cuenta primero",
+    "connectFirstBody": "Para subir reuniones, entra a tu cuenta de minuteca en Ajustes, «Dónde se guardan tus reuniones».",
+    "openSettings": "Ir a Ajustes",
+    "uploaded": "Subida a tu cuenta. Ábrela en {host}.",
+    "uploadedAudioOnly": "Subida a tu cuenta con su audio. Transcríbela allá, en {host}.",
+    "noAudioTooLarge": "El audio no se subió: pesa más de lo que acepta la nube.",
+    "noAudioDeleted": "El audio no se subió: tu cuenta lo borra al terminar de transcribir."
   },
   "llmChoice": {
     "with": "Con",

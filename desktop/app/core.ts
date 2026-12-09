@@ -85,7 +85,24 @@ export function toFloat32(samples: Int16Array): Float32Array {
 }
 
 /** Errors the web shows (errors.<code> in locales); anything unknown becomes "generic". */
-export const LOCAL_ERRORS = new Set(["cancelled", "signed_out", "network", "decode_failed", "models_failed", "engine_failed", "not_ready", "not_found", "invalid_transcript", "too_many", "mail_failed", "invalid_email"]);
+export const LOCAL_ERRORS = new Set([
+  "cancelled",
+  "signed_out",
+  "network",
+  "decode_failed",
+  "models_failed",
+  "engine_failed",
+  "not_ready",
+  "not_found",
+  "invalid_transcript",
+  "too_many",
+  "mail_failed",
+  "invalid_email",
+  "already_uploaded",
+  "too_large",
+  "invalid_minutes",
+  "invalid_speakers",
+]);
 export const errorCode = (code: unknown): string => (typeof code === "string" && LOCAL_ERRORS.has(code) ? code : "generic");
 
 /* ---------- updates on Mac without a Developer ID (docs/adr/0008) ---------- */
@@ -201,5 +218,61 @@ export function localEnv(port: number, o: LocalOptions, timeZone: string, versio
     MINUTECA_TZ: timeZone || "America/Costa_Rica",
     LZNO_CORE_SHA: `desktop-${version}`,
     ...(o.llmUrl ? { MINUTECA_LLM_LOCAL_URL: o.llmUrl, MINUTECA_LLM_LOCAL_MODEL: o.llmModel || "llama3.1" } : {}),
+  };
+}
+
+/* ---------- phase 2: a local meeting sent to the cloud account (docs/design/desktop-local-mode.md) ---------- */
+
+/** What the local server answers for a meeting (GET /api/meetings/:id), as far as uploading it goes. */
+export interface LocalMeeting {
+  id: string;
+  title: string;
+  date: string;
+  source: string;
+  status: string;
+  duration: number;
+  hasAudio: boolean;
+  audioType: string | null;
+  audioBytes: number | null;
+  speakerNames: Record<string, string>;
+  transcript: unknown;
+  minutesVersions?: { body: string; provider: string; model: string; edited: boolean; createdAt: string; updatedAt: string }[];
+}
+
+export interface CloudAccount {
+  email: string;
+  maxAudioBytes: number;
+  deleteAudio: boolean;
+  retentionDays: number;
+}
+
+/** How the audio goes: sent, already there, left out (too large for the cloud, or the person deletes it there), or none. */
+export type AudioPlan = "send" | "there" | "too_large" | "deleted" | "none";
+
+/**
+ * What to send for one meeting: its audio and, once transcribed, its texts. A string is an error code:
+ * a meeting with neither cannot go, nor one still being transcribed.
+ */
+export function uploadPlan(m: LocalMeeting, account: CloudAccount, cloud: { status: string; hasAudio: boolean }): { audio: AudioPlan; texts: boolean } | string {
+  if (cloud.status === "done") return "already_uploaded";
+  if (m.status === "transcribing" || m.status === "converting") return "not_ready";
+  const texts = m.status === "done" && Boolean(m.transcript);
+  if (!texts && !m.hasAudio) return "not_ready";
+  let audio: AudioPlan = "none";
+  if (cloud.hasAudio) audio = "there";
+  else if (m.hasAudio && texts && account.deleteAudio) audio = "deleted";
+  else if (m.hasAudio && (m.audioBytes ?? 0) > account.maxAudioBytes) audio = "too_large";
+  else if (m.hasAudio) audio = "send";
+  // Without its texts the meeting is only its audio: if that cannot go, nothing can.
+  if (!texts && audio === "too_large") return "too_large";
+  return { audio, texts };
+}
+
+/** The body of PUT /api/meetings/:id/import in the cloud. */
+export function importBody(m: LocalMeeting) {
+  return {
+    transcript: m.transcript,
+    speakerNames: m.speakerNames ?? {},
+    minutes: (m.minutesVersions ?? []).map((v) => ({ body: v.body, provider: v.provider, model: v.model, edited: v.edited, createdAt: v.createdAt, updatedAt: v.updatedAt })),
   };
 }

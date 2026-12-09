@@ -25,13 +25,16 @@ import {
   accessToken,
   bundleOf,
   challengeOf,
+  type CloudAccount,
   DEFAULT_LOCAL_OPTIONS,
   DEFAULT_SERVER,
   errorCode,
   externalAllowed,
   type FeedFile,
+  importBody,
   isMeetingId,
   linkInArgs,
+  type LocalMeeting,
   localEnv,
   localOptions,
   type LocalOptions,
@@ -45,6 +48,7 @@ import {
   sameOrigin,
   serverOrigin,
   SWAP_SCRIPT,
+  uploadPlan,
 } from "./core.ts";
 
 /** Set by build.mjs: true only for Mac builds with a Developer ID signature, which macOS lets update themselves. */
@@ -162,36 +166,45 @@ function relaunch() {
 
 /* ---------- cloud session token: encrypted by the OS (Keychain, DPAPI) when it can ---------- */
 
-let token: string | null = null;
+// The cloud account's session. In cloud mode the window uses it; in local mode only this process
+// does, to send the meetings the person chooses to their account (phase 2 of docs/adr/0009).
+let cloudToken: string | null = null;
 let pending: { verifier: string; expires: number } | null = null;
+
+/** The token the window's requests carry: the local server's, or the cloud account's. */
+const windowToken = () => (MODE === "local" ? (local?.secrets.token ?? null) : cloudToken);
 
 function loadToken() {
   try {
     const s = JSON.parse(readFileSync(SESSION_FILE(), "utf8")) as { enc: string; origin: string; expiresAt: string };
     if (s.origin !== CLOUD || Date.parse(s.expiresAt) < Date.now()) return;
-    token = safeStorage.decryptString(Buffer.from(s.enc, "base64"));
+    cloudToken = safeStorage.decryptString(Buffer.from(s.enc, "base64"));
   } catch {
-    token = null;
+    cloudToken = null;
   }
 }
 
 function saveToken(value: string, expiresAt: string) {
-  token = value;
+  cloudToken = value;
   if (!safeStorage.isEncryptionAvailable()) return; // kept in memory only
   writeFileSync(SESSION_FILE(), JSON.stringify({ enc: safeStorage.encryptString(value).toString("base64"), origin: CLOUD, expiresAt }), { mode: 0o600 });
 }
 
 function dropToken() {
-  token = null;
+  cloudToken = null;
   rmSync(SESSION_FILE(), { force: true });
 }
 
 // Chromium's network stack: the system's proxies and certificates, like the window.
-const api = (path: string, init: RequestInit = {}) =>
-  net.fetch(`${ORIGIN}/api${path}`, {
+const request = (origin: string, bearer: string | null, path: string, init: RequestInit = {}) =>
+  net.fetch(`${origin}/api${path}`, {
     ...init,
-    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), "Accept-Language": app.getLocale(), ...init.headers },
+    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), "Accept-Language": app.getLocale(), ...init.headers },
   });
+/** The server the window shows. */
+const api = (path: string, init: RequestInit = {}) => request(ORIGIN, windowToken(), path, init);
+/** The cloud account, from either mode. */
+const cloudApi = (path: string, init: RequestInit = {}) => request(CLOUD, cloudToken, path, init);
 
 /* ---------- window ---------- */
 
@@ -233,11 +246,12 @@ const fromServer = (e: IpcMainInvokeEvent | Electron.IpcMainEvent) => Boolean(e.
 /* ---------- sign-in: the app's own secret, the link comes back as minuteca://acceso (ADR 0003) ---------- */
 
 ipcMain.handle("desktop:requestLink", async (e, email: unknown) => {
-  if (!fromServer(e) || MODE !== "cloud") return { error: "generic" };
+  if (!fromServer(e)) return { error: "generic" };
   const verifier = newVerifier();
   pending = { verifier, expires: Date.now() + PENDING_MINUTES * 60_000 };
   try {
-    const r = await api("/auth/link", { method: "POST", body: JSON.stringify({ email: String(email), client: "app", challenge: challengeOf(verifier), device: "desktop" }) });
+    // In local mode too: the cloud account is where chosen meetings go.
+    const r = await cloudApi("/auth/link", { method: "POST", body: JSON.stringify({ email: String(email), client: "app", challenge: challengeOf(verifier), device: "desktop" }) });
     if (!r.ok) return { error: errorCode(((await r.json().catch(() => ({}))) as { error?: string }).error) };
     return { value: true };
   } catch {
@@ -247,19 +261,21 @@ ipcMain.handle("desktop:requestLink", async (e, email: unknown) => {
 
 async function openLink(url: string | null) {
   const t = accessToken(url);
-  if (!t || MODE !== "cloud") return;
+  if (!t) return;
   if (win) {
     if (win.isMinimized()) win.restore();
     win.focus();
   }
   if (!pending || pending.expires < Date.now()) return;
   try {
-    const r = await api("/auth/app-token", { method: "POST", body: JSON.stringify({ token: t, verifier: pending.verifier }) });
+    const r = await cloudApi("/auth/app-token", { method: "POST", body: JSON.stringify({ token: t, verifier: pending.verifier }) });
     if (!r.ok) return;
     const s = (await r.json()) as { token: string; expiresAt: string };
     pending = null;
     saveToken(s.token, s.expiresAt);
-    win?.loadURL(ORIGIN);
+    // Cloud mode shows the account; local mode stays put and tells Settings the account is connected.
+    if (MODE === "cloud") win?.loadURL(ORIGIN);
+    else win?.webContents.send("desktop:cloud");
   } catch {
     // The page still shows the sign-in screen; asking for another link works.
   }
@@ -353,7 +369,7 @@ ipcMain.handle("desktop:transcribe", async (e, meetingId: unknown, options: unkn
   if (!fromServer(e)) return { error: "generic" };
   if (!isMeetingId(meetingId)) return { error: "not_found" };
   if (job) return { error: "not_ready" };
-  if (!token) return { error: "signed_out" };
+  if (!windowToken()) return { error: "signed_out" };
   // The model the person chose in Settings; the engine accepts only ids from its catalog.
   const model = speechModel((options as { model?: unknown } | undefined)?.model)?.id;
   const progress = (p: unknown) => e.sender.isDestroyed() || e.sender.send("desktop:progress", p);
@@ -584,6 +600,84 @@ ipcMain.handle("desktop:setLocalOptions", async (e, input: unknown) => {
   return { value: o };
 });
 
+/* ---------- phase 2: chosen local meetings go to the cloud account (docs/design/desktop-local-mode.md) ---------- */
+
+const failure = (code: string) => Object.assign(new Error(code), { code });
+const errorOf = async (r: Response) => errorCode(((await r.json().catch(() => ({}))) as { error?: string }).error);
+
+/** The connected cloud account, or null; a session the cloud no longer accepts is forgotten. */
+async function cloudAccount(): Promise<CloudAccount | null> {
+  if (!cloudToken) return null;
+  const r = await cloudApi("/me");
+  if (r.status === 401) {
+    dropToken();
+    return null;
+  }
+  if (!r.ok) throw failure("network");
+  const me = (await r.json()) as CloudAccount;
+  return { email: me.email, maxAudioBytes: me.maxAudioBytes, deleteAudio: Boolean(me.deleteAudio), retentionDays: me.retentionDays };
+}
+
+/** Copies one local meeting to the account: the meeting, its audio, then its transcript, names and minutes. */
+async function uploadMeeting(id: string) {
+  const account = await cloudAccount();
+  if (!account) throw failure("signed_out");
+  const lr = await api(`/meetings/${id}`);
+  if (!lr.ok) throw failure(lr.status === 404 ? "not_found" : "network");
+  const m = (await lr.json()) as LocalMeeting;
+  const created = await cloudApi("/meetings", { method: "POST", body: JSON.stringify({ id, title: m.title, date: m.date, source: m.source, duration: m.duration }) });
+  if (!created.ok) throw failure(await errorOf(created));
+  const plan = uploadPlan(m, account, (await created.json()) as { status: string; hasAudio: boolean });
+  if (typeof plan === "string") throw failure(plan);
+  if (plan.audio === "send") {
+    const audio = await api(`/meetings/${id}/audio`);
+    if (!audio.ok) throw failure("network");
+    const bytes = new Uint8Array(await audio.arrayBuffer());
+    const type = m.audioType || audio.headers.get("Content-Type") || "audio/webm";
+    const up = await cloudApi(`/meetings/${id}/audio`, { method: "PUT", body: bytes, headers: { "Content-Type": type, "X-Audio-Duration": String(m.duration || 0) } });
+    if (!up.ok) throw failure(await errorOf(up));
+  }
+  if (plan.texts) {
+    const r = await cloudApi(`/meetings/${id}/import`, { method: "PUT", body: JSON.stringify(importBody(m)) });
+    if (!r.ok) throw failure(await errorOf(r));
+  }
+  return { audio: plan.audio, texts: plan.texts, retentionDays: account.retentionDays, cloud: CLOUD };
+}
+
+ipcMain.handle("desktop:cloudAccount", async (e) => {
+  if (!fromServer(e)) return { error: "generic" };
+  try {
+    const a = await cloudAccount();
+    return { value: a && { email: a.email, retentionDays: a.retentionDays, cloud: CLOUD } };
+  } catch {
+    return { error: "network" };
+  }
+});
+
+ipcMain.handle("desktop:disconnectCloud", async (e) => {
+  if (!fromServer(e) || MODE !== "local") return { error: "generic" };
+  await cloudApi("/auth/logout", { method: "POST" }).catch(() => {});
+  dropToken();
+  return { value: true };
+});
+
+let uploading = false;
+ipcMain.handle("desktop:upload", async (e, meetingId: unknown) => {
+  if (!fromServer(e) || MODE !== "local") return { error: "generic" };
+  if (!isMeetingId(meetingId)) return { error: "not_found" };
+  if (uploading) return { error: "not_ready" };
+  uploading = true;
+  try {
+    return { value: await uploadMeeting(meetingId) };
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (!code) console.error("upload", (err as Error).message);
+    return { error: code ? errorCode(code) : "network" };
+  } finally {
+    uploading = false;
+  }
+});
+
 /* ---------- app lifecycle ---------- */
 
 if (!app.requestSingleInstanceLock()) {
@@ -600,10 +694,14 @@ if (!app.requestSingleInstanceLock()) {
   else app.setAsDefaultProtocolClient("minuteca");
 
   app.whenReady().then(async () => {
+    // The mode stays as first chosen: connecting the cloud account later, to send meetings to it,
+    // must not turn a local app into a cloud one at the next launch.
+    if (!process.env.MINUTECA_MODE && config.mode !== MODE) writeConfig({ mode: MODE });
+    // The cloud session too in local mode: it sends chosen meetings to the account.
+    loadToken();
     if (MODE === "local") {
       try {
         await startLocal();
-        token = local!.secrets.token;
       } catch (e) {
         console.error("local server", (e as Error).message);
         const w = words();
@@ -614,11 +712,12 @@ if (!app.requestSingleInstanceLock()) {
         } else app.quit();
         return;
       }
-    } else loadToken();
+    }
     const ses = session.defaultSession;
     // The page never sees the token: it is added to requests to the server only.
     ses.webRequest.onBeforeSendHeaders({ urls: [`${ORIGIN}/*`] }, (details, done) => {
-      if (token && sameOrigin(details.url, ORIGIN)) details.requestHeaders.Authorization = `Bearer ${token}`;
+      const bearer = windowToken();
+      if (bearer && sameOrigin(details.url, ORIGIN)) details.requestHeaders.Authorization = `Bearer ${bearer}`;
       done({ requestHeaders: details.requestHeaders });
     });
     if (MODE === "cloud") {

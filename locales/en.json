@@ -342,7 +342,9 @@
     "email": "Email",
     "about": "About Lzno",
     "changeKey": "Change key",
-    "addKey": "Add my key"
+    "addKey": "Add my key",
+    "deleteAudio": "Delete the cloud audio once it is transcribed",
+    "deleteAudioHint": "The audio is deleted from minuteca's servers as soon as the transcript arrives. After that you cannot listen to it or transcribe the meeting again."
   },
   "errors": {
     "generic": "Something failed (HTTP {status}). Try again.",
@@ -408,7 +410,8 @@
     "invalid_instruction": "Write what you want changed (up to 2000 characters).",
     "invalid_auto": "Invalid option.",
     "llm_rejected": "The provider rejected the request. If you changed the model in Settings, try the default one.",
-    "llm_overloaded": "The provider is overloaded or failed on its side. Try again in a few minutes."
+    "llm_overloaded": "The provider is overloaded or failed on its side. Try again in a few minutes.",
+    "invalid_setting": "Invalid setting."
   },
   "mail": {
     "signIn": {

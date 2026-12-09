@@ -20,6 +20,8 @@ export interface User {
   minutesInstructions: string;
   /** What runs on its own once a transcription finishes (docs/design/automatic-minutes-and-revisions.md). */
   autoSteps: AutoStep[];
+  /** Delete the cloud copy of the audio once its transcript is saved (docs/design/delete-cloud-audio.md). */
+  deleteAudio: boolean;
 }
 
 /** Steps that can run on their own after a transcription, in this order. */
@@ -164,6 +166,7 @@ function userFrom(row: Record<string, unknown> | null): User | null {
     llmModels,
     minutesInstructions: String(row.minutes_instructions ?? ""),
     autoSteps: autoList(row.auto_steps),
+    deleteAudio: Number(row.delete_audio ?? 0) === 1,
   };
 }
 
@@ -210,6 +213,9 @@ export class Store {
   }
   async setLlmSettings(userId: string, s: { provider: LlmProviderId | null; models: Partial<Record<LlmProviderId, string>>; instructions: string }) {
     await this.db.run("UPDATE users SET llm_provider = ?, llm_models = ?, minutes_instructions = ? WHERE id = ?", [s.provider, JSON.stringify(s.models), s.instructions, userId]);
+  }
+  async setDeleteAudio(userId: string, on: boolean) {
+    await this.db.run("UPDATE users SET delete_audio = ? WHERE id = ?", [on ? 1 : 0, userId]);
   }
   async setAutoSteps(userId: string, steps: AutoStep[]) {
     await this.db.run("UPDATE users SET auto_steps = ? WHERE id = ?", [AUTO_STEPS.filter((s) => steps.includes(s)).join(","), userId]);

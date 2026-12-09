@@ -13,6 +13,7 @@ import type { Mail } from "./mail/mail.ts";
 import { AUTO_STEPS, isAutoStep, isConsentId, monthOf, type MeetingRow, type MinutesRow, type Role, type Store, type TranscriptVersionRow, type User } from "./storage/store.ts";
 import {
   completeFromCallback,
+  dropAudioIfAsked,
   finishTranscript,
   hostedRemainingSeconds,
   jobByToken,
@@ -297,6 +298,7 @@ export function createApp(deps: Deps) {
       provider: user.provider,
       consents: user.consents,
       keysEnabled: Boolean(deps.vault),
+      deleteAudio: user.deleteAudio,
       providers: PROVIDERS.map((id) => {
         const k = keys.find((x) => x.provider === id);
         return { id, ownKey: k ? { last4: k.last4, addedAt: new Date(k.created_at).toISOString() } : null, hosted: hostedOn && Boolean(deps.hosted?.key(id)) };
@@ -334,6 +336,14 @@ export function createApp(deps: Deps) {
     if (!isProvider(p)) return err(c, 400, "invalid_provider");
     await store.setProvider(c.get("user").id, p);
     return c.json({ ok: true });
+  });
+
+  /** Delete the cloud copy of the audio once its transcript is saved (docs/design/delete-cloud-audio.md). */
+  authed.put("/me/audio", async (c) => {
+    const b = await body<{ deleteAudio: unknown }>(c);
+    if (typeof b.deleteAudio !== "boolean") return err(c, 400, "invalid_setting");
+    await store.setDeleteAudio(c.get("user").id, b.deleteAudio);
+    return c.json({ deleteAudio: b.deleteAudio });
   });
 
   /** Permission to send audio to a provider: nothing leaves towards an AI without it. */
@@ -603,6 +613,7 @@ export function createApp(deps: Deps) {
       return err(c, 400, "invalid_transcript");
     }
     await store.finishLocal(m.id, t, deps.now());
+    await dropAudioIfAsked(tdeps, m);
     return c.json(meetingJson((await ownMeeting(c))!));
   });
 
@@ -724,7 +735,7 @@ export function createApp(deps: Deps) {
       format: "minuteca-export",
       version: 1,
       exportedAt: new Date(deps.now()).toISOString(),
-      account: { email: user.email, role: user.role, provider: user.provider, consents: user.consents, languageModel: user.llmProvider, minutesInstructions: user.minutesInstructions, automatic: user.autoSteps, keys: (await store.providerKeys(user.id)).map((k) => ({ provider: k.provider, last4: k.last4 })) },
+      account: { email: user.email, role: user.role, provider: user.provider, consents: user.consents, languageModel: user.llmProvider, minutesInstructions: user.minutesInstructions, automatic: user.autoSteps, deleteAudio: user.deleteAudio, keys: (await store.providerKeys(user.id)).map((k) => ({ provider: k.provider, last4: k.last4 })) },
       usage: await store.usageOf(user.id),
       languageModelUsage: await store.llmUsageOf(user.id),
       meetings: [],

@@ -185,6 +185,7 @@ export async function finishTranscript(deps: TranscriptionDeps, m: MeetingRow, t
     return false;
   }
   await deps.store.finishMeeting(m.id, t, deps.now());
+  await dropAudioIfAsked(deps, m);
   if (m.usage_id) {
     const seconds = deps.convert === "client" ? Math.max(t.duration, estimateSeconds(m)) : t.duration || estimateSeconds(m);
     await deps.store.finalizeUsage(m.usage_id, Math.ceil(seconds));
@@ -196,6 +197,18 @@ export async function finishTranscript(deps: TranscriptionDeps, m: MeetingRow, t
     if (apiKey) await transcriber.forget(m.job_id, apiKey);
   }
   return true;
+}
+
+/**
+ * When the person asked for it, the cloud copy of the audio goes as soon as a transcript is saved
+ * (docs/design/delete-cloud-audio.md). A failed transcription keeps it, so it can be tried again.
+ */
+export async function dropAudioIfAsked(deps: Pick<TranscriptionDeps, "store" | "files">, m: Pick<MeetingRow, "id" | "user_id" | "audio_key">): Promise<void> {
+  if (!m.audio_key) return;
+  const user = await deps.store.userById(m.user_id);
+  if (!user?.deleteAudio) return;
+  await deps.files.delete(m.audio_key);
+  await deps.store.clearAudio(m.user_id, m.id);
 }
 
 async function fail(deps: TranscriptionDeps, m: MeetingRow, err: unknown): Promise<void> {

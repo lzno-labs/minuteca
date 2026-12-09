@@ -237,6 +237,19 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
       <section className={card}>
         <h2 className="font-semibold text-slate-900">{t("settings.data")}</h2>
         <p className="mt-1 text-sm text-slate-600">{t("settings.dataHint", { days: me.retentionDays })}</p>
+        <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 p-3">
+          <input
+            type="checkbox"
+            checked={Boolean(me.deleteAudio)}
+            disabled={busy !== null}
+            onChange={(e) => run("audio", () => api("/me/audio", { method: "PUT", body: { deleteAudio: e.target.checked } }))}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-indigo-600"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-slate-800">{t("settings.deleteAudio")}</span>
+            <span className="block text-xs text-slate-500">{t("settings.deleteAudioHint")}</span>
+          </span>
+        </label>
         <a
           href="/api/export"
           className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"

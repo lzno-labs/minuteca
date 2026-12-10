@@ -10,6 +10,7 @@ import { audioExtension, defaultMeetingTitle } from "./lib/format";
 import { audioMimeType, titleFromFileName } from "./lib/audioFile";
 import { downloadBlob, isIosBrowser, loadSettings, saveSettings } from "./lib/browser";
 import { keySource, usableProvider } from "./lib/providers";
+import { desktopBridge } from "./lib/desktop";
 import LoginScreen, { AccessScreen } from "./components/LoginScreen";
 import DownloadScreen from "./components/DownloadScreen";
 import Recorder from "./components/Recorder";
@@ -104,9 +105,12 @@ function Workspace({ me, onMeChange, onSignOut }) {
   };
 
   const provider = usableProvider(me);
+  // The desktop app transcribes on the computer without a key; in its local mode nothing is uploaded.
+  const onComputer = Boolean(desktopBridge());
+  const where = me.localMode ? "Local" : "";
   const destination = provider
-    ? t(me.consents.includes(provider) ? "recorder.destinationAuto" : "recorder.destinationAsk", { provider: t(`providers.${provider}.name`) })
-    : t("recorder.destinationNoKey");
+    ? t(me.consents.includes(provider) ? `recorder.destination${where}Auto` : `recorder.destination${where}Ask`, { provider: t(`providers.${provider}.name`) })
+    : t(me.localMode ? "recorder.destinationLocal" : onComputer ? "recorder.destinationNoKeyDesktop" : "recorder.destinationNoKey");
 
   /**
    * Uploads a recording or an imported file, then transcribes it right away only if the person
@@ -316,7 +320,7 @@ function Workspace({ me, onMeChange, onSignOut }) {
                   onSettingsChange={updateSettings}
                   disabled={Boolean(job && !job.error)}
                   destination={destination}
-                  needsKey={!provider}
+                  needsKey={!provider && !onComputer}
                   onOpenSettings={() => select(SETTINGS_VIEW)}
                   iosNotice={isIosBrowser() ? t("recorder.iosNotice") : null}
                 />

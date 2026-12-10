@@ -7,30 +7,36 @@ const BITRATE = 32_000; // ~14 MB per hour with Opus
 
 const MIME_CANDIDATES = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg;codecs=opus"];
 
-// Capture only system audio (no microphone)
-async function createSystemAudioOnlyStream() {
-  let systemStream = null;
+/**
+ * The computer's own sound, through the screen sharing API. Browsers give audio only along with a
+ * video, so the video is asked for and dropped at once. In a browser the person picks a screen or
+ * tab and ticks "share audio"; the desktop app answers by itself with the system's sound (Windows,
+ * and macOS 14.2 or later). Errors carry a code that the recorder turns into a message.
+ */
+async function getSystemAudio() {
+  let stream;
   try {
-    systemStream = await navigator.mediaDevices.getDisplayMedia({
-      audio: { echoCancellation: false },
-      video: false,
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      // Chrome: offer the whole system's sound when a screen is shared, not only a tab's.
+      systemAudio: "include",
     });
   } catch (err) {
-    if (err?.name === "NotAllowedError") {
-      throw new Error("Audio permission denied. When selecting your screen, make sure to enable 'Share audio'.");
-    }
-    if (err?.message?.includes("Not supported")) {
-      throw new Error("System audio not available. Check that 'Share audio' is enabled in the system dialog.");
-    }
-    throw err;
+    throw Object.assign(new Error(err?.message || String(err)), { code: err?.name === "NotAllowedError" ? "systemAudioDenied" : "systemAudioFailed" });
   }
+  for (const track of stream.getVideoTracks()) {
+    track.stop();
+    stream.removeTrack(track);
+  }
+  if (!stream.getAudioTracks().length) throw Object.assign(new Error("no audio track"), { code: "systemAudioMissing" });
+  return stream;
+}
 
-  return {
-    stream: systemStream,
-    micStream: null,
-    systemStream,
-    audioCtx: null,
-  };
+// Capture only system audio (no microphone)
+async function createSystemAudioOnlyStream() {
+  const systemStream = await getSystemAudio();
+  return { stream: systemStream, micStream: null, systemStream, audioCtx: null };
 }
 
 // Mix microphone and system audio into a single stream
@@ -39,22 +45,7 @@ async function createMixedAudioStream(micStream, recordSystemAudio) {
     return { stream: micStream, micStream, systemStream: null, audioCtx: null };
   }
 
-  let systemStream = null;
-  try {
-    systemStream = await navigator.mediaDevices.getDisplayMedia({
-      audio: { echoCancellation: false },
-      video: false,
-    });
-  } catch (err) {
-    // User cancelled screen capture or browser doesn't support it
-    if (err?.name === "NotAllowedError") {
-      throw new Error("Audio permission denied. When selecting your screen, make sure to enable 'Share audio'.");
-    }
-    if (err?.message?.includes("Not supported")) {
-      throw new Error("System audio not available. Check that 'Share audio' is enabled in the system dialog.");
-    }
-    throw err;
-  }
+  const systemStream = await getSystemAudio();
 
   try {
     // Create audio context to mix streams
@@ -276,8 +267,8 @@ export function useAudioRecorder() {
     } catch (err) {
       setStatus("idle");
       micStream?.getTracks().forEach((t) => t.stop());
-      const msgKey = audioSource === "systemAudioOnly" ? "recorder.errors.systemAudioFailed" : "recorder.errors.systemAudioFailed";
-      setError(t(msgKey, { message: err?.message || err }));
+      const code = ["systemAudioDenied", "systemAudioMissing"].includes(err?.code) ? err.code : "systemAudioFailed";
+      setError(t(`recorder.errors.${code}`, { message: err?.message || err }));
       return;
     }
 

@@ -36,6 +36,22 @@ public struct API: Sendable {
         request("api/auth/app-token", method: "POST", json: ["token": linkToken, "verifier": verifier])
     }
 
+    /// The code in the same email, for when it was read on another device. The verifier still
+    /// goes with it, so the code alone does not open this app (docs/adr/0010-open-signup.md).
+    public func signInWithCode(email: String, code: String, verifier: String) -> URLRequest {
+        request("api/auth/code", method: "POST", json: ["email": email, "code": code, "client": "app", "verifier": verifier])
+    }
+
+    /// Whether anyone can create an account, and the privacy notice and terms, before signing in.
+    public func info() -> URLRequest {
+        request("api/info", method: "GET")
+    }
+
+    /// Deletes the account and everything in it on the server; the email confirms it.
+    public func deleteAccount(email: String, token: String) -> URLRequest {
+        request("api/me", method: "DELETE", token: token, json: ["email": email])
+    }
+
     public func signOut(token: String) -> URLRequest {
         request("api/auth/logout", method: "POST", token: token)
     }
@@ -66,6 +82,29 @@ public struct API: Sendable {
     }
 }
 
+/// What the server says before signing in (GET /api/info).
+public struct ServerInfo: Decodable, Equatable, Sendable {
+    public var signup: String
+    public var privacyUrl: URL?
+    public var termsUrl: URL?
+
+    public var signupOpen: Bool { signup == "open" }
+
+    public init(signup: String, privacyUrl: URL? = nil, termsUrl: URL? = nil) {
+        self.signup = signup
+        self.privacyUrl = privacyUrl
+        self.termsUrl = termsUrl
+    }
+
+    /// Only https links are kept.
+    public static func parse(_ data: Data) -> ServerInfo? {
+        guard var info = try? JSONDecoder().decode(ServerInfo.self, from: data) else { return nil }
+        if info.privacyUrl?.scheme != "https" { info.privacyUrl = nil }
+        if info.termsUrl?.scheme != "https" { info.termsUrl = nil }
+        return info
+    }
+}
+
 /// How the app reacts to the answer of an upload step.
 public enum UploadOutcome: Equatable, Sendable {
     case done
@@ -81,6 +120,8 @@ public func outcome(status: Int) -> UploadOutcome {
     case 409: return .done
     case 401: return .signedOut
     case 413: return .giveUp(.tooLarge)
+    // The account holds as much audio as it may: the person deletes some on the web first.
+    case 507: return .giveUp(.storageFull)
     case 400, 415: return .giveUp(.audioUnreadable)
     default: return .retryLater(.server)
     }

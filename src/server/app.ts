@@ -651,9 +651,9 @@ export function createApp(deps: Deps) {
     if (size > config.maxAudioBytes) return err(c, 413, "too_large");
     // Storage caps (a free storage plan): per person who signed up on their own, and for the server.
     if (config.signupAudioBytes > 0 && c.get("user").signup && (await store.audioBytes(m.user_id, m.id)) + size > config.signupAudioBytes) {
-      return err(c, 413, "storage_full");
+      return err(c, 507, "storage_full");
     }
-    if (config.audioStorageBytes > 0 && (await store.audioBytes(null, m.id)) + size > config.audioStorageBytes) return err(c, 507, "server_full");
+    if (config.audioStorageBytes > 0 && (await store.audioBytes(null, m.id)) + size > config.audioStorageBytes) return err(c, 503, "server_full");
     const stream = c.req.raw.body;
     if (!stream) return err(c, 400, "empty");
     const key = audioKey(m.user_id, m.id);

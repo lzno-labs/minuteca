@@ -7,6 +7,8 @@ struct SignInView: View {
     @State private var showServer = false
     @State private var serverText = ""
     @State private var badServer = false
+    @State private var code = ""
+    @State private var checking = false
 
     var body: some View {
         NavigationStack {
@@ -22,8 +24,39 @@ struct SignInView: View {
                 if auth.linkSent {
                     Section {
                         Label("signin.sentTitle", systemImage: "envelope.badge")
-                        Text("signin.sent \(auth.email)").foregroundStyle(.secondary)
-                        Button("signin.cancel", role: .cancel) { auth.cancelLink() }
+                        if auth.info?.signupOpen == true {
+                            Text("signin.sentOpen \(auth.email)").foregroundStyle(.secondary)
+                        } else {
+                            Text("signin.sent \(auth.email)").foregroundStyle(.secondary)
+                        }
+                    }
+                    // The code in the same email, for when it was read on another device (ADR 0010).
+                    Section {
+                        TextField("signin.code", text: $code)
+                            .keyboardType(.numbersAndPunctuation)
+                            .textContentType(.oneTimeCode)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.title3.monospaced())
+                        Button {
+                            checking = true
+                            Task {
+                                await auth.signIn(code: code)
+                                checking = false
+                            }
+                        } label: {
+                            HStack {
+                                Text("signin.codeEnter")
+                                if checking { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(checking || code.isEmpty)
+                        Button("signin.cancel", role: .cancel) {
+                            code = ""
+                            auth.cancelLink()
+                        }
+                    } header: {
+                        Text("signin.codeHeader")
                     }
                 } else {
                     Section {
@@ -46,11 +79,24 @@ struct SignInView: View {
                         }
                         .disabled(sending)
                     } footer: {
-                        Text("signin.onlyList")
+                        VStack(alignment: .leading, spacing: 6) {
+                            if auth.info?.signupOpen == true {
+                                Text("signin.openHint")
+                                if auth.info?.termsUrl != nil || auth.info?.privacyUrl != nil { Text("signin.legal") }
+                            } else {
+                                Text("signin.onlyList")
+                            }
+                        }
                     }
                 }
                 if let problem = auth.problem {
                     Section { Text(problem).foregroundStyle(.red) }
+                }
+                if let info = auth.info, info.termsUrl != nil || info.privacyUrl != nil {
+                    Section {
+                        if let terms = info.termsUrl { Link("signin.terms", destination: terms) }
+                        if let privacy = info.privacyUrl { Link("signin.privacy", destination: privacy) }
+                    }
                 }
                 Section {
                     DisclosureGroup("signin.server", isExpanded: $showServer) {
@@ -64,6 +110,7 @@ struct SignInView: View {
                     }
                 }
             }
+            .task { await auth.loadInfo() }
         }
     }
 }

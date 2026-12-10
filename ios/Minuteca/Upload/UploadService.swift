@@ -58,6 +58,13 @@ final class UploadService: NSObject, ObservableObject {
         recordings = store.all
     }
 
+    /// The account was deleted: stop every upload and delete every recording on this iPhone.
+    func deleteAll() async {
+        for task in await background.allTasks { task.cancel() }
+        for r in store.all { try? store.remove(r.id) }
+        reload()
+    }
+
     /// Runs the next step of every recording that is not on the server yet.
     func uploadPending() {
         guard !working else { return }

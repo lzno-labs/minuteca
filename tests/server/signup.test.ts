@@ -160,7 +160,7 @@ describe("storage caps", () => {
     t = setup({ env: { ...OPEN, MINUTECA_SIGNUP_AUDIO_MB: "1", MINUTECA_AUDIO_STORAGE_MB: "2" } });
     const ana = await t.signIn("ana@example.org");
     await t.meetingWithAudio(ana, undefined, 700_000);
-    await expect(t.meetingWithAudio(ana, undefined, 400_000)).rejects.toThrow(/413.*storage_full/);
+    await expect(t.meetingWithAudio(ana, undefined, 400_000)).rejects.toThrow(/507.*storage_full/);
     // Replacing a meeting's own audio does not count it twice.
     const id = crypto.randomUUID();
     await t.meetingWithAudio(ana, id, 300_000);
@@ -168,7 +168,7 @@ describe("storage caps", () => {
     // The access list has no personal cap, but the server's still holds.
     const admin = await t.signIn(ADMIN);
     await t.meetingWithAudio(admin, undefined, 1_000_000);
-    await expect(t.meetingWithAudio(admin, undefined, 200_000)).rejects.toThrow(/507.*server_full/);
+    await expect(t.meetingWithAudio(admin, undefined, 200_000)).rejects.toThrow(/503.*server_full/);
   });
 });
 

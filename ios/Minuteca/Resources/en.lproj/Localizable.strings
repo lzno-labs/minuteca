@@ -2,6 +2,7 @@
 
 "app.title" = "minuteca";
 "common.done" = "Done";
+"common.cancel" = "Cancel";
 
 "signin.title" = "minuteca";
 "signin.tagline" = "Record your meetings even with the screen locked. Transcripts are on the web.";
@@ -9,7 +10,7 @@
 "signin.send" = "Email me a sign-in link";
 "signin.onlyList" = "Only people on the access list can sign in. No passwords.";
 "signin.sentTitle" = "Check your email";
-"signin.sent %@" = "If %@ is on the access list, a link is on its way. Open it on this iPhone and tap \"Open in the recorder\".";
+"signin.sent %@" = "If %@ is on the access list, a link and a code are on their way. Open the link on this iPhone and tap \"Open in the recorder\", or type the code here.";
 "signin.cancel" = "Use another email";
 "signin.server" = "Server";
 "signin.serverPlaceholder" = "minuteca.example.org";
@@ -22,6 +23,16 @@
 "signin.badLink" = "That link is not valid.";
 "signin.otherDevice" = "Open the link on the same iPhone where you asked for it, or ask for another.";
 "signin.expired" = "The link was already used or expired. Ask for another.";
+"signin.openHint" = "If it is your first time, we create your account. No passwords.";
+"signin.legal" = "By continuing you accept minuteca's terms of use and privacy notice.";
+"signin.sentOpen %@" = "We sent %@ a link and a code. Open the link on this iPhone and tap \"Open in the recorder\", or type the code here.";
+"signin.codeHeader" = "Opened the email on another device?";
+"signin.code" = "Code from the email";
+"signin.codeEnter" = "Sign in with the code";
+"signin.codeInvalid" = "That code is wrong or expired. Use the one in the latest email or ask for another.";
+"signin.notAllowed" = "That email is not on the access list of this server.";
+"signin.terms" = "Terms of use";
+"signin.privacy" = "Privacy notice";
 
 "lock.title" = "minuteca is locked";
 "lock.unlock" = "Unlock";
@@ -61,6 +72,7 @@
 "state.tooLarge" = "Too large to upload";
 "state.server" = "The server did not answer: it will retry";
 "state.unreadable" = "The audio could not be prepared";
+"state.storageFull" = "Your account is full of audio: delete meetings on the web";
 
 "settings.title" = "Settings";
 "settings.openWeb" = "Open minuteca on the web";
@@ -72,3 +84,14 @@
 "settings.signOutHint" = "Recordings not yet uploaded stay on this iPhone.";
 "settings.signOutConfirm" = "Sign out on this iPhone?";
 "settings.privacy" = "Audio is saved on this iPhone and uploaded only to your minuteca server. Nothing goes to a transcription service until you ask for it on the web.";
+"settings.terms" = "Terms of use";
+"settings.privacyNotice" = "Privacy notice";
+"settings.deleteAccount" = "Delete my account";
+"settings.deleteHint" = "Deletes your account on the server with all your meetings, and the recordings on this iPhone. This cannot be undone.";
+"settings.deleteWhileRecording" = "Stop recording before deleting your account.";
+"settings.deleteTitle" = "Delete your account?";
+"settings.deleteMessage %@" = "Your meetings, audio, transcripts and minutes are deleted for good, and so are the recordings on this iPhone. To confirm, type %@.";
+"settings.deleteEmail" = "Your email";
+"settings.deleteMismatch" = "The email does not match. Nothing was deleted.";
+"settings.deleteFailed" = "The account could not be deleted. Try again.";
+"settings.deleteSignIn" = "Your session ended. Sign in again to delete your account.";

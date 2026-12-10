@@ -64,8 +64,8 @@ Option 2. Everything in ADR-0003 stands, with these changes.
 
 ### Storage and legal links
 
-- `MINUTECA_SIGNUP_AUDIO_MB` caps stored audio per person who signed up (413 `storage_full`).
-- `MINUTECA_AUDIO_STORAGE_MB` caps the whole server (507 `server_full`).
+- `MINUTECA_SIGNUP_AUDIO_MB` caps stored audio per person who signed up (507 `storage_full`).
+- `MINUTECA_AUDIO_STORAGE_MB` caps the whole server (503 `server_full`, worth trying again later).
 - `MINUTECA_PRIVACY_URL` and `MINUTECA_TERMS_URL` are linked from the sign-in screens and Settings. `GET /api/info` gives them, and the sign-up mode, before there is a session.
 
 ## Consequences

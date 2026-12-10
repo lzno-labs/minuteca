@@ -13,6 +13,14 @@ public enum SignInLink {
     }
 }
 
+public enum SignInCode {
+    /// The code as typed ("1234 5678"), without spaces or dashes; nil when nothing is left or it is too long.
+    public static func normalize(_ s: String) -> String? {
+        let code = s.filter { !$0.isWhitespace && $0 != "-" }
+        return code.isEmpty || code.count > 64 ? nil : code
+    }
+}
+
 public enum Base64URL {
     public static func encode(_ data: Data) -> String {
         data.base64EncodedString()

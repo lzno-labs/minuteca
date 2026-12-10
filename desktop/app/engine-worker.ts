@@ -4,6 +4,7 @@
 // Messages in: { type: "downloaded" } | { type: "models", model } | { type: "delete", model }
 //   | { type: "transcribe", samples: Int16Array, model }.
 // Messages out: { type: "progress", step, done?, total? } | { type: "done", value? } | { type: "error", code, detail }.
+// Progress of "voices" counts parts of the audio; of "text", seconds of speech (whole seconds).
 import { availableParallelism } from "node:os";
 import { DEFAULT_SPEECH, defaultModelsDir, deleteSpeechModel, downloadedModels, ensureModels, filesFor, speechModel } from "../engine/models.ts";
 import { transcribe } from "../engine/pipeline.ts";
@@ -43,9 +44,10 @@ port.on("message", async ({ data }) => {
       await models(id);
       send({ type: "progress", step: "voices" });
       // Bundled as CommonJS; the native module stays outside the bundle, unpacked from the app archive.
-      const engine = sherpaEngine(dir, threads, require("sherpa-onnx-node"), id);
-      const t = transcribe(engine, toFloat32(m.samples), DEFAULT_THRESHOLD, {
-        recognized: (done, total) => send({ type: "progress", step: "text", done, total }),
+      const engine = sherpaEngine(dir, threads, require("sherpa-onnx-node"), id, require("sherpa-onnx-node/addon.js"));
+      const t = await transcribe(engine, toFloat32(m.samples), DEFAULT_THRESHOLD, {
+        separating: (done, total) => send({ type: "progress", step: "voices", done, total }),
+        recognized: (_turns, _total, seconds, totalSeconds) => send({ type: "progress", step: "text", done: Math.round(seconds), total: Math.max(1, Math.round(totalSeconds)) }),
       });
       send({ type: "done", value: t });
     }

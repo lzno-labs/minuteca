@@ -28,6 +28,8 @@ mac:
   hardenedRuntime: false
   extendInfo:
     NSMicrophoneUsageDescription: minuteca usa el micrófono para grabar tus reuniones.
+    # Micrófono + Audio del sistema (macOS 14.2+, Core Audio): without it macOS never asks and records silence.
+    NSAudioCaptureUsageDescription: minuteca graba el audio de la computadora cuando eliges «Micrófono + Audio del sistema», por ejemplo en una videollamada.
   # Same names in every release, so /descargar can link to releases/latest/download/<name>.
   artifactName: minuteca-mac-${arch}.${ext}
 dmg:

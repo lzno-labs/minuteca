@@ -20,19 +20,50 @@ export function chosenLocalModel(models, saved) {
 export function progressText(p) {
   if (!p) return { key: "local.starting", values: {} };
   const mb = (n) => Math.round((n || 0) / 1e6);
+  const fraction = progressFraction(p);
+  // Floor, so it never says 100 % before the step ends.
+  const percent = Math.floor(100 * (fraction ?? 0));
   switch (p.step) {
     case "models":
       return { key: "local.models", values: { done: mb(p.done), total: mb(p.total) } };
+    case "voices":
+      // Before the engine reports parts (app 0.1.5 and older never does), only the step.
+      return fraction === null ? { key: "local.voices", values: {} } : { key: "local.voicesProgress", values: { percent } };
     case "text":
-      return { key: "local.text", values: { done: p.done ?? 0, total: p.total ?? 0 } };
+      return { key: "local.text", values: { percent } };
     case "audio":
     case "decode":
-    case "voices":
     case "save":
       return { key: `local.${p.step}`, values: {} };
     default:
       return { key: "local.starting", values: {} };
   }
+}
+
+/** How far a step of the local transcription is, from 0 to 1, or null if the app does not say. */
+export function progressFraction(p) {
+  return p?.total > 0 ? Math.min(1, Math.max(0, (p.done ?? 0) / p.total)) : null;
+}
+
+/**
+ * Milliseconds left in a step, from the speed between its first report and the latest one (the
+ * computer's real speed), or null until there is enough to tell (5 seconds and 2 % of the step).
+ * Each point is { at: milliseconds, fraction: 0 to 1 }.
+ */
+export function timeLeft(first, last) {
+  if (!first || !last) return null;
+  const done = last.fraction - first.fraction;
+  const took = last.at - first.at;
+  if (done < 0.02 || took < 5000) return null;
+  return Math.max(0, (took / done) * (1 - last.fraction));
+}
+
+/** What to say about the time left. The text step is the last one; the others say "this step". */
+export function timeLeftText(step, ms) {
+  if (ms === null || ms === undefined) return { key: "local.estimating", values: {} };
+  const last = step === "text";
+  if (ms < 60_000) return { key: last ? "local.leftLess" : "local.leftLessStep", values: {} };
+  return { key: last ? "local.left" : "local.leftStep", values: { minutes: Math.ceil(ms / 60_000) } };
 }
 
 /** Where the desktop app is published: GitHub Releases of the open core (docs/adr/0005). */

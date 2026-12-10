@@ -21,8 +21,27 @@ export function loadSherpa(): unknown {
   }
 }
 
-export function sherpaEngine(dir: string, threads: number, module: unknown = loadSherpa(), model: SpeechModelId = DEFAULT_SPEECH): Engine {
+/** The package's native functions, for the ones its JavaScript classes do not offer (see diarize). */
+export function loadAddon(): unknown {
+  try {
+    return createRequire(new URL("../package.json", import.meta.url))("sherpa-onnx-node/addon.js");
+  } catch {
+    return null;
+  }
+}
+
+type DiarizeAsync = (handle: unknown, samples: Float32Array, progress: (done: number, total: number) => number) => Promise<RawSegment[]>;
+interface RawSegment {
+  start: number;
+  end: number;
+  speaker: number;
+}
+
+export function sherpaEngine(dir: string, threads: number, module: unknown = loadSherpa(), model: SpeechModelId = DEFAULT_SPEECH, addon: unknown = loadAddon()): Engine {
   const sherpa = module as any;
+  // sherpa-onnx-node 2.0.1 has speaker separation with progress, off the main thread, in its native
+  // addon but not in its OfflineSpeakerDiarization class. Without it, the plain call (no progress).
+  const diarizeAsync = (addon as { offlineSpeakerDiarizationProcessAsync?: DiarizeAsync } | null)?.offlineSpeakerDiarizationProcessAsync;
   const speech = speechModel(model);
   if (!speech) throw new Error(`unknown model ${model}`);
   const file = (name: string) => modelPath(dir, `${speech.folder}/${name}`);
@@ -55,8 +74,15 @@ export function sherpaEngine(dir: string, threads: number, module: unknown = loa
   });
   return {
     name: modelName(speech.id),
-    diarize(samples, threshold = DEFAULT_THRESHOLD) {
-      return diarizer(threshold).process(samples).map((s: { start: number; end: number; speaker: number }) => ({ start: s.start, end: s.end, speaker: s.speaker }));
+    async diarize(samples, threshold = DEFAULT_THRESHOLD, progress) {
+      const d = diarizer(threshold);
+      const raw: RawSegment[] = diarizeAsync
+        ? await diarizeAsync(d.handle, samples, (done, total) => {
+            progress?.(done, total);
+            return 0;
+          })
+        : d.process(samples);
+      return raw.map((s) => ({ start: s.start, end: s.end, speaker: s.speaker }));
     },
     recognize(samples) {
       const stream = recognizer.createStream();

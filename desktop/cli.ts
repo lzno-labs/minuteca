@@ -68,7 +68,8 @@ async function main() {
   const seconds = samples.length / SAMPLE_RATE;
   const started = performance.now();
   status(`Separating voices in ${clock(seconds)} of audio...`);
-  const t = transcribe(sherpaEngine(dir, threads, undefined, model.id), samples, threshold, {
+  const t = await transcribe(sherpaEngine(dir, threads, undefined, model.id), samples, threshold, {
+    separating: (done, total) => status(`Separating voices: ${Math.round((100 * done) / total)}%`),
     separated: (voices) => status(`Found ${voices} voices. Transcribing...`),
     recognized: (done, total) => status(`Transcribing: ${done} of ${total} turns`),
   });

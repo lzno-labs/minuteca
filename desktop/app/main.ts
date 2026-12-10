@@ -750,6 +750,15 @@ if (!app.requestSingleInstanceLock()) {
       else done(ok);
     });
     ses.setPermissionCheckHandler((_wc, permission, origin) => permission === "media" && sameOrigin(origin, ORIGIN));
+    // "Micrófono + Audio del sistema": the page asks for a screen with audio (getDisplayMedia). The
+    // answer is the computer's sound (loopback: Windows, and macOS 14.2+ through Core Audio since
+    // Electron 39, which needs NSAudioCaptureUsageDescription) and, as the video the API requires,
+    // this window itself, which the page drops at once. Nothing else on the screen is captured, so
+    // macOS asks only for "System audio recording", not for screen recording.
+    ses.setDisplayMediaRequestHandler((request, callback) => {
+      const ok = request.audioRequested && request.frame !== null && sameOrigin(request.securityOrigin, ORIGIN);
+      callback(ok ? { video: request.frame!, audio: "loopback" } : null);
+    });
     if (process.platform === "darwin") {
       const checkFromMenu = async () => {
         const s = await checkUpdates();

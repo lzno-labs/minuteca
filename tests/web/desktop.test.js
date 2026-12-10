@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bridgeErrorCode, chosenLocalModel, desktopBridge, detectOs, hasLocalModels, hasModes, hasUpload, hostOf, installerFile, installerUrl, progressText, uploadNotes } from "../../src/web/lib/desktop";
+import { bridgeErrorCode, chosenLocalModel, desktopBridge, detectOs, hasLocalModels, hasModes, hasUpload, hostOf, installerFile, installerUrl, progressFraction, progressText, timeLeft, timeLeftText, uploadNotes } from "../../src/web/lib/desktop";
 
 describe("desktop bridge", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -25,9 +25,26 @@ describe("desktop bridge", () => {
   it("turns progress into texts", () => {
     expect(progressText(null)).toEqual({ key: "local.starting", values: {} });
     expect(progressText({ step: "models", done: 120e6, total: 710e6 })).toEqual({ key: "local.models", values: { done: 120, total: 710 } });
-    expect(progressText({ step: "text", done: 3, total: 18 })).toEqual({ key: "local.text", values: { done: 3, total: 18 } });
+    expect(progressText({ step: "text", done: 3, total: 18 })).toEqual({ key: "local.text", values: { percent: 16 } });
+    expect(progressText({ step: "text", done: 17.99, total: 18 }).values.percent).toBe(99);
     expect(progressText({ step: "voices" }).key).toBe("local.voices");
+    expect(progressText({ step: "voices", done: 27, total: 108 })).toEqual({ key: "local.voicesProgress", values: { percent: 25 } });
+    expect(progressFraction({ step: "voices" })).toBeNull();
+    expect(progressFraction({ step: "text", done: 30, total: 20 })).toBe(1);
     expect(progressText({ step: "whatever" }).key).toBe("local.starting");
+  });
+
+  it("says how long is left from the computer's own speed", () => {
+    // Too soon: under 5 seconds or 2 % of the step.
+    expect(timeLeft({ at: 0, fraction: 0.1 }, { at: 4000, fraction: 0.3 })).toBeNull();
+    expect(timeLeft({ at: 0, fraction: 0.1 }, { at: 60_000, fraction: 0.11 })).toBeNull();
+    // From 10 % to 30 % in a minute: the other 70 % takes three and a half minutes.
+    expect(timeLeft({ at: 0, fraction: 0.1 }, { at: 60_000, fraction: 0.3 })).toBe(210_000);
+    expect(timeLeftText("voices", 210_000)).toEqual({ key: "local.leftStep", values: { minutes: 4 } });
+    expect(timeLeftText("text", 210_000)).toEqual({ key: "local.left", values: { minutes: 4 } });
+    expect(timeLeftText("text", 59_000).key).toBe("local.leftLess");
+    expect(timeLeftText("models", 30_000).key).toBe("local.leftLessStep");
+    expect(timeLeftText("voices", null).key).toBe("local.estimating");
   });
 
   it("names the installers of the newest release for the download page", () => {

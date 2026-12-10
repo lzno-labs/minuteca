@@ -11,7 +11,7 @@ import { useI18n } from "../i18n";
 const ROLES = ["member", "admin"];
 
 /** Admin-only screen to manage who can sign in and transcribe. */
-export default function UsersPanel({ currentEmail, onBack }) {
+export default function UsersPanel({ currentEmail, signupOpen = false, onBack }) {
   const { t, locale } = useI18n();
   const confirm = useConfirm();
   const [users, setUsers] = useState(null);
@@ -63,7 +63,7 @@ export default function UsersPanel({ currentEmail, onBack }) {
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
           <Users className="h-6 w-6 text-slate-500" /> {t("users.title")}
         </h1>
-        <p className="mt-1 text-sm text-slate-600">{t("users.subtitle")}</p>
+        <p className="mt-1 text-sm text-slate-600">{t(signupOpen ? "users.subtitleOpen" : "users.subtitle")}</p>
       </header>
 
       <form onSubmit={add} className="rounded-2xl border border-slate-200 bg-surface p-4 shadow-sm sm:p-5">
@@ -137,8 +137,25 @@ export default function UsersPanel({ currentEmail, onBack }) {
                         {u.addedAt && ` · ${new Date(u.addedAt).toLocaleDateString(locale)}`}
                       </div>
                     )}
+                    {/* Open sign-up (ADR 0010): they created their own account and are not on the list. */}
+                    {u.signup && (
+                      <div className="text-xs text-slate-500">
+                        {t("users.signedUp")}
+                        {u.addedAt && ` · ${new Date(u.addedAt).toLocaleDateString(locale)}`}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
+                    {u.signup && (
+                      <button
+                        type="button"
+                        disabled={busy === u.email}
+                        onClick={() => run(u.email, () => saveUser(u.email, "member"))}
+                        className="rounded-md border border-indigo-200 px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+                      >
+                        {t("users.addToList")}
+                      </button>
+                    )}
                     <select
                       value={u.role}
                       disabled={self || u.fixed || busy === u.email}

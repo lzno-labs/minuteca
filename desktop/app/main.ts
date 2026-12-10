@@ -270,16 +270,33 @@ async function openLink(url: string | null) {
   try {
     const r = await cloudApi("/auth/app-token", { method: "POST", body: JSON.stringify({ token: t, verifier: pending.verifier }) });
     if (!r.ok) return;
-    const s = (await r.json()) as { token: string; expiresAt: string };
-    pending = null;
-    saveToken(s.token, s.expiresAt);
-    // Cloud mode shows the account; local mode stays put and tells Settings the account is connected.
-    if (MODE === "cloud") win?.loadURL(ORIGIN);
-    else win?.webContents.send("desktop:cloud");
+    finishSignIn((await r.json()) as { token: string; expiresAt: string });
   } catch {
     // The page still shows the sign-in screen; asking for another link works.
   }
 }
+
+function finishSignIn(s: { token: string; expiresAt: string }) {
+  pending = null;
+  saveToken(s.token, s.expiresAt);
+  // Cloud mode shows the account; local mode stays put and tells Settings the account is connected.
+  if (MODE === "cloud") win?.loadURL(ORIGIN);
+  else win?.webContents.send("desktop:cloud");
+}
+
+/** The code in the same email, for when it was read on another device (ADR 0010). */
+ipcMain.handle("desktop:signInWithCode", async (e, email: unknown, code: unknown) => {
+  if (!fromServer(e)) return { error: "generic" };
+  if (!pending || pending.expires < Date.now()) return { error: "code_invalid" };
+  try {
+    const r = await cloudApi("/auth/code", { method: "POST", body: JSON.stringify({ email: String(email), code: String(code), client: "app", verifier: pending.verifier }) });
+    if (!r.ok) return { error: errorCode(((await r.json().catch(() => ({}))) as { error?: string }).error) };
+    finishSignIn((await r.json()) as { token: string; expiresAt: string });
+    return { value: true };
+  } catch {
+    return { error: "network" };
+  }
+});
 
 /* ---------- transcription on this computer ---------- */
 

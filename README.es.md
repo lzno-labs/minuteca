@@ -11,7 +11,7 @@ Graba reuniones presenciales y obtén la transcripción con el nombre de cada pe
 - **Minutas con IA:** sugiere el nombre de cada persona y redacta la minuta a partir de la transcripción con **Claude, Gemini, ChatGPT, OpenRouter** o un **modelo local**, con tu propia clave. Compara modelos, edita cualquier parte a mano o pídele a la IA que la cambie (y deshazlo), y si quieres, que los nombres y la minuta se hagan solos al terminar la transcripción. Cópiala, compártela o descárgala en PDF, Markdown o texto. Siempre dice que la escribió una IA.
 - **Exporta** en TXT, SRT y JSON, descarga el audio o **compártelo con una app de IA** (ChatGPT, Gemini...) para que redacte la minuta. minuteca siempre dice hacia dónde sale el audio o el texto antes de que salga.
 - **Modo claro y oscuro**, en teléfono y computadora. Lo que grabes con la grabadora de iPhone se transcribe solo una vez que permitiste a tu proveedor.
-- **Entra** con un enlace a tu correo, solo si estás en la lista de acceso. Todo se borra a los **30 días**.
+- **Entra** con un enlace o un código que llega a tu correo. Cada servidor elige si el registro es abierto o solo para una lista de acceso. Cualquiera puede borrar su cuenta. Todo se borra a los **30 días**.
 
 Usa IA: la transcripción y las minutas las hacen los proveedores que elijas, solo después de que permitas cada uno. Sin rastreo.
 

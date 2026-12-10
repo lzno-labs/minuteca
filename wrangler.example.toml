@@ -35,10 +35,15 @@ crons = ["17 * * * *"]
 [vars]
 MINUTECA_ORIGIN = "https://minuteca.example.org"
 MINUTECA_ADMIN_EMAILS = "you@example.org"
+# Open sign-up (docs/adr/0010-open-signup.md): set MINUTECA_SIGNUP = "open" once your privacy
+# notice and terms are published (MINUTECA_PRIVACY_URL, MINUTECA_TERMS_URL). R2's free plan holds
+# 10 GB: MINUTECA_AUDIO_STORAGE_MB and MINUTECA_SIGNUP_AUDIO_MB keep audio under it.
+MINUTECA_SIGNUP = "closed"
 MAIL_PROVIDER = "resend"
 MAIL_FROM = "minuteca <acceso@mail.example.org>"
 
 # Secrets, set with `npx wrangler secret put <NAME>`:
 #   MINUTECA_KEY_ENCRYPTION_KEY   openssl rand -base64 32
 #   RESEND_API_KEY
+#   MINUTECA_REVIEW_CODE          only for an app store review account (with MINUTECA_REVIEW_EMAIL)
 # LZNO_CORE_SHA (or any build id) can be passed with --var at deploy time; /health shows it.

@@ -22,6 +22,8 @@ export interface User {
   autoSteps: AutoStep[];
   /** Delete the cloud copy of the audio once its transcript is saved (docs/design/delete-cloud-audio.md). */
   deleteAudio: boolean;
+  /** Created their own account (open sign-up) rather than being added by an admin (docs/adr/0010-open-signup.md). */
+  signup: boolean;
 }
 
 /** Steps that can run on their own after a transcription, in this order. */
@@ -179,6 +181,7 @@ function userFrom(row: Record<string, unknown> | null): User | null {
     minutesInstructions: String(row.minutes_instructions ?? ""),
     autoSteps: autoList(row.auto_steps),
     deleteAudio: Number(row.delete_audio ?? 0) === 1,
+    signup: Number(row.signup ?? 0) === 1,
   };
 }
 
@@ -199,16 +202,44 @@ export class Store {
   async listUsers() {
     return (await this.db.all("SELECT * FROM users WHERE role != 'removed' ORDER BY email")).map((r) => userFrom(r)!);
   }
-  /** Adds or changes a person on the access list. */
+  /**
+   * Adds or changes a person on the access list. Someone who had signed up on their own and is
+   * added by an admin joins the access list (signup goes back to 0).
+   */
   async saveUser(email: string, role: Role, addedBy: string | null, now: number): Promise<User> {
     const existing = await this.userByEmail(email);
     if (existing) {
-      await this.db.run("UPDATE users SET role = ? WHERE id = ?", [role, existing.id]);
-      return { ...existing, role };
+      await this.db.run("UPDATE users SET role = ?, added_by = CASE WHEN signup = 1 THEN ? ELSE added_by END, signup = 0 WHERE id = ?", [role, addedBy, existing.id]);
+      return (await this.userById(existing.id))!;
     }
     const id = crypto.randomUUID();
     await this.db.run("INSERT INTO users (id, email, role, added_by, created_at) VALUES (?, ?, ?, ?, ?)", [id, email, role, addedBy, now]);
     return (await this.userById(id))!;
+  }
+  /** A person who created their own account (open sign-up). */
+  async addSignup(email: string, now: number): Promise<User> {
+    const id = crypto.randomUUID();
+    await this.db.run("INSERT INTO users (id, email, role, added_by, created_at, signup) VALUES (?, ?, 'member', NULL, ?, 1) ON CONFLICT(email) DO NOTHING", [id, email, now]);
+    return (await this.userByEmail(email))!;
+  }
+  /** Every row of a person's account; their meetings' rows go first, one by one (deleteMeeting). */
+  async deleteAccount(userId: string, email: string) {
+    await this.db.batch([
+      { sql: "DELETE FROM provider_keys WHERE user_id = ?", params: [userId] },
+      { sql: "DELETE FROM sessions WHERE user_id = ?", params: [userId] },
+      { sql: "DELETE FROM login_tokens WHERE email = ?", params: [email] },
+      { sql: "DELETE FROM users WHERE id = ?", params: [userId] },
+    ]);
+  }
+  async meetingsOf(userId: string) {
+    return this.db.all<MeetingRow>("SELECT * FROM meetings WHERE user_id = ?", [userId]);
+  }
+  /** Bytes of audio stored, for one person or for everyone; a meeting can be left out (its audio is being replaced). */
+  async audioBytes(userId: string | null, exceptMeetingId = ""): Promise<number> {
+    const row = userId
+      ? await this.db.first<{ b: number | null }>("SELECT SUM(audio_bytes) AS b FROM meetings WHERE user_id = ? AND audio_key IS NOT NULL AND id != ?", [userId, exceptMeetingId])
+      : await this.db.first<{ b: number | null }>("SELECT SUM(audio_bytes) AS b FROM meetings WHERE audio_key IS NOT NULL AND id != ?", [exceptMeetingId]);
+    return Number(row?.b ?? 0);
   }
   /**
    * Takes a person off the access list: they cannot sign in and their sessions end. Their meetings
@@ -238,8 +269,22 @@ export class Store {
 
   /* ---------- sign in ---------- */
 
-  async addLoginToken(hash: string, email: string, client: "web" | "app", challenge: string | null, expiresAt: number) {
-    await this.db.run("INSERT INTO login_tokens (token_hash, email, client, challenge, expires_at) VALUES (?, ?, ?, ?, ?)", [hash, email, client, challenge, expiresAt]);
+  async addLoginToken(hash: string, email: string, client: "web" | "app", challenge: string | null, expiresAt: number, codeHash: string | null = null) {
+    await this.db.run("INSERT INTO login_tokens (token_hash, email, client, challenge, expires_at, code_hash) VALUES (?, ?, ?, ?, ?, ?)", [hash, email, client, challenge, expiresAt, codeHash]);
+  }
+  /** The newest sign-in link still valid for this email and client: the one its code belongs to. */
+  async latestLoginToken(email: string, client: "web" | "app", now: number) {
+    return this.db.first<{ token_hash: string; email: string; client: "web" | "app"; challenge: string | null; expires_at: number; code_hash: string | null; attempts: number }>(
+      "SELECT token_hash, email, client, challenge, expires_at, code_hash, attempts FROM login_tokens WHERE email = ? AND client = ? AND expires_at >= ? ORDER BY expires_at DESC LIMIT 1",
+      [email, client, now],
+    );
+  }
+  /** Counts a wrong code; the link is gone after `max` of them. */
+  async failLoginCode(hash: string, max: number) {
+    await this.db.batch([
+      { sql: "UPDATE login_tokens SET attempts = attempts + 1 WHERE token_hash = ?", params: [hash] },
+      { sql: "DELETE FROM login_tokens WHERE token_hash = ? AND attempts >= ?", params: [hash, max] },
+    ]);
   }
   /** Single use: the row is deleted whether it is still valid or not. */
   async takeLoginToken(hash: string, now: number) {
@@ -590,10 +635,10 @@ export class Store {
 
   /* ---------- usage ledger ---------- */
 
-  async addUsage(u: { userId: string; meetingId: string; provider: Provider; keySource: KeySource; seconds: number; now: number }) {
+  async addUsage(u: { userId: string; meetingId: string; provider: Provider; keySource: KeySource; seconds: number; now: number; pool?: string | null }) {
     const row = await this.db.first<{ id: number }>(
-      "INSERT INTO usage (user_id, meeting_id, provider, key_source, month, seconds, final, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?) RETURNING id",
-      [u.userId, u.meetingId, u.provider, u.keySource, monthOf(u.now), u.seconds, u.now],
+      "INSERT INTO usage (user_id, meeting_id, provider, key_source, month, seconds, final, created_at, pool) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id",
+      [u.userId, u.meetingId, u.provider, u.keySource, monthOf(u.now), u.seconds, u.now, u.keySource === "hosted" ? (u.pool ?? null) : null],
     );
     return row!.id;
   }
@@ -602,6 +647,11 @@ export class Store {
   }
   async dropUsage(id: number) {
     await this.db.run("DELETE FROM usage WHERE id = ? AND final = 0", [id]);
+  }
+  /** Hosted minutes of one allowance pool this month (see HostedAllowance). */
+  async poolSeconds(month: string, pool: string) {
+    const row = await this.db.first<{ s: number | null }>("SELECT SUM(seconds) AS s FROM usage WHERE month = ? AND key_source = 'hosted' AND pool = ?", [month, pool]);
+    return Number(row?.s ?? 0);
   }
   async usedSeconds(month: string, keySource: KeySource, userId?: string) {
     const row = userId

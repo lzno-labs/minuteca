@@ -11,7 +11,7 @@ Record in-person meetings and get a transcript with each speaker's name, ready f
 - **Minutes with AI:** suggest each speaker's name and write the minutes from the transcript with **Claude, Gemini, ChatGPT, OpenRouter** or a **local model**, using your own key. Compare models, edit any part by hand or ask the AI to change it (with undo), and optionally have names and minutes made on their own once a transcription finishes. Copy, share or download them as PDF, Markdown or text. Always labelled as AI-written.
 - **Export** TXT, SRT and JSON and the audio, or **share with an AI app** (ChatGPT, Gemini...) to write the minutes. minuteca always says where the audio or text is going before it leaves.
 - **Light and dark**, on phones and computers. Recordings from the iPhone recorder are transcribed on their own once you have allowed your provider.
-- **Sign in** with an email link, only people on an access list. Everything is deleted after **30 days**.
+- **Sign in** with an email link or code. Sign-up is open or limited to an access list, as each server chooses. Anyone can delete their account. Everything is deleted after **30 days**.
 
 Uses AI: transcription and minutes are done by the providers you choose, only after you allow each one. Nothing is tracked.
 

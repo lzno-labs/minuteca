@@ -9,7 +9,9 @@
     "cancel": "Cancel",
     "retry": "Retry",
     "audio": "Audio",
-    "interfaceLanguage": "Interface language"
+    "interfaceLanguage": "Interface language",
+    "terms": "Terms of use",
+    "privacy": "Privacy notice"
   },
   "login": {
     "tagline": "Record in-person meetings and get a transcript with each speaker's name, ready for your minutes.",
@@ -17,8 +19,15 @@
     "sendLink": "Email me a sign-in link",
     "onlyList": "Only people on the access list can sign in. No passwords.",
     "sentTitle": "Check your email",
-    "sent": "If {email} is on the access list, a sign-in link is on its way. It expires in 30 minutes.",
-    "retention": "Your meetings are private and are deleted automatically after 30 days."
+    "sent": "If {email} is on the access list, a sign-in link and code are on their way. They expire in 30 minutes.",
+    "retention": "Your meetings are private and are deleted automatically after 30 days.",
+    "openHint": "If it is your first time, we create your account. No passwords.",
+    "legal": "By continuing you accept minuteca's terms of use and privacy notice.",
+    "sentOpen": "We sent {email} a link and a code to sign in. They expire in 30 minutes.",
+    "codeLabel": "Opened the email on another device? Type the code",
+    "codeEnter": "Sign in with the code",
+    "otherEmail": "Use another email",
+    "deleted": "Your account and all its data were deleted."
   },
   "access": {
     "webHint": "Tap the button to sign in on this browser.",
@@ -235,7 +244,10 @@
     "loading": "Loading users…",
     "empty": "No users yet.",
     "hint": "The person signs in with a link sent to that email. Changes apply right away.",
-    "removeShort": "Remove access"
+    "removeShort": "Remove access",
+    "subtitleOpen": "Anyone can create an account. People you add here join the access list, which admins can change.",
+    "signedUp": "Signed up on their own",
+    "addToList": "Add to the list"
   },
   "pwa": {
     "install": "Install app",
@@ -349,7 +361,14 @@
     "deleteAudio": "Delete the cloud audio once it is transcribed",
     "deleteAudioHint": "The audio is deleted from minuteca's servers as soon as the transcript arrives. After that you cannot listen to it or transcribe the meeting again.",
     "dataHintLocal": "Your meetings are kept on this computer until you delete them. Download them as JSON at any time.",
-    "dataHintLocalDays": "Your meetings are kept on this computer and deleted automatically after {days} days. Download them as JSON at any time."
+    "dataHintLocalDays": "Your meetings are kept on this computer and deleted automatically after {days} days. Download them as JSON at any time.",
+    "usageFree": "Your free minutes",
+    "hostedLeftPerson": "{left} of your {cap} free min left this month.",
+    "deleteAccount": "Delete my account",
+    "deleteAccountTitle": "Delete your account?",
+    "deleteAccountBody": "Your meetings, audio, transcripts, minutes and keys are deleted for good. This cannot be undone. For a copy, use \"Download all my data\" first.",
+    "deleteAccountType": "To confirm, type {email}",
+    "deleteAccountHint": "Deletes your account and everything in it. You can create a new one whenever you want."
   },
   "errors": {
     "generic": "Something failed (HTTP {status}). Try again.",
@@ -418,14 +437,19 @@
     "llm_overloaded": "The provider is overloaded or failed on its side. Try again in a few minutes.",
     "invalid_setting": "Invalid setting.",
     "local_mode": "This app keeps your meetings on the computer, without an account.",
-    "already_uploaded": "This meeting is already in your account."
+    "already_uploaded": "This meeting is already in your account.",
+    "code_invalid": "That code is wrong or expired. Use the one in the latest email or ask for another.",
+    "confirm_email": "Type your email exactly as shown to confirm.",
+    "storage_full": "You reached the audio storage limit of your account. Delete old meetings or their audio to upload more.",
+    "server_full": "The service has no room for more audio right now. Try again later.",
+    "hosted_person_cap": "You used your free minutes for this month. You can use your own key, the desktop app's local mode, or wait for next month."
   },
   "mail": {
     "signIn": {
-      "subject": "Your link to sign in to minuteca",
-      "body": "Hi,\n\nTo sign in to minuteca, open this link within {minutes} minutes:\n\n{link}\n\nIf you did not ask for it, ignore this email.\n\nminuteca",
-      "bodyApp": "Hi,\n\nTo sign in to the minuteca recorder, open this link on your iPhone within {minutes} minutes and tap \"Open in the recorder\":\n\n{link}\n\nIf you did not ask for it, ignore this email.\n\nminuteca",
-      "bodyDesktop": "Hello,\n\nTo sign in to minuteca on your computer, open this link on that same computer within {minutes} minutes and tap \"Open in the minuteca app\":\n\n{link}\n\nIf you did not ask for it, ignore this email.\n\nminuteca"
+      "subject": "Your link and code to sign in to minuteca",
+      "body": "Hi,\n\nTo sign in to minuteca, open this link within {minutes} minutes:\n\n{link}\n\nIf you are reading this email on another device, type this code on the sign-in screen: {code}\n\nIf you did not ask for it, ignore this email.\n\nminuteca",
+      "bodyApp": "Hi,\n\nTo sign in to the minuteca recorder, open this link on your iPhone within {minutes} minutes and tap \"Open in the recorder\":\n\n{link}\n\nIf you are reading this email on another device, type this code in the recorder: {code}\n\nIf you did not ask for it, ignore this email.\n\nminuteca",
+      "bodyDesktop": "Hi,\n\nTo sign in to minuteca on your computer, open this link on that same computer within {minutes} minutes and tap \"Open in the minuteca app\":\n\n{link}\n\nIf you are reading this email on another device, type this code in the app: {code}\n\nIf you did not ask for it, ignore this email.\n\nminuteca"
     }
   },
   "prompts": {

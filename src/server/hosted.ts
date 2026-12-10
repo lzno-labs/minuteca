@@ -5,7 +5,8 @@
  * (pro/minuteca/ in Lzno's private repository) to offer Lzno's keys to its access list.
  *
  * Whatever this returns, every transcription still goes through startTranscription()
- * (transcription.ts), which meters each person and enforces monthlyCapSeconds.
+ * (transcription.ts), which meters each person and enforces the allowance's caps (a pool shared
+ * by several people, and optionally one per person; docs/adr/0010-open-signup.md).
  */
 import type { HostedKeys } from "./transcription.ts";
 

@@ -15,10 +15,34 @@ import { parseRaw, ProviderError, type AudioSource, type JobResult, type Provide
 export interface HostedKeys {
   /** The hosted key for a provider, if there is one. */
   key(provider: Provider): string | undefined;
-  /** Whether this person may use the hosted keys. */
-  allowed(user: User): boolean;
-  /** Cap for all hosted transcriptions together, per calendar month (UTC). */
-  monthlyCapSeconds: number;
+  /**
+   * What this person may transcribe with the hosted keys each month, or null when they may not use
+   * them (docs/design/open-signup.md).
+   */
+  allowance?(user: User): HostedAllowance | null;
+  /** @deprecated Older form, one pool for everyone: use allowance(). */
+  allowed?(user: User): boolean;
+  /** @deprecated Cap of that single pool, per calendar month (UTC). */
+  monthlyCapSeconds?: number;
+}
+
+/** A monthly allowance of hosted transcription, per calendar month (UTC). */
+export interface HostedAllowance {
+  /** People who share one cap, for example "members" (the access list) and "signups". */
+  pool: string;
+  /** Cap for everyone in the pool together. */
+  poolSeconds: number;
+  /** Cap for this one person, if any. */
+  personSeconds?: number;
+}
+
+/** The pool of the older single-pool form: every hosted minute counts against it. */
+const ALL = "*";
+
+export function allowanceOf(hosted: HostedKeys | null, user: User): HostedAllowance | null {
+  if (!hosted) return null;
+  if (hosted.allowance) return hosted.allowance(user);
+  return hosted.allowed?.(user) ? { pool: ALL, poolSeconds: hosted.monthlyCapSeconds ?? 0 } : null;
 }
 
 export interface TranscriptionDeps {
@@ -44,6 +68,7 @@ export type TranscriptionErrorCode =
   | "no_consent"
   | "no_key"
   | "hosted_cap"
+  | "hosted_person_cap"
   | "too_large"
   | "keys_disabled";
 
@@ -72,7 +97,7 @@ export function estimateSeconds(m: Pick<MeetingRow, "duration" | "audio_bytes">)
 export async function resolveKey(deps: TranscriptionDeps, user: User, provider: Provider): Promise<{ apiKey: string; source: KeySource } | null> {
   const sealed = deps.vault ? await deps.store.sealedKey(user.id, provider) : null;
   if (sealed && deps.vault) return { apiKey: await deps.vault.open(user.id, provider, sealed), source: "own" };
-  const hostedKey = deps.hosted?.allowed(user) ? deps.hosted.key(provider) : undefined;
+  const hostedKey = allowanceOf(deps.hosted, user) ? deps.hosted!.key(provider) : undefined;
   return hostedKey ? { apiKey: hostedKey, source: "hosted" } : null;
 }
 
@@ -84,11 +109,20 @@ async function keyFor(deps: TranscriptionDeps, m: MeetingRow, provider: Provider
   return deps.hosted?.key(provider) ?? null;
 }
 
-/** Hosted minutes left this month for everyone together. */
-export async function hostedRemainingSeconds(deps: TranscriptionDeps): Promise<number> {
-  if (!deps.hosted) return 0;
-  const used = await deps.store.usedSeconds(monthOf(deps.now()), "hosted");
-  return Math.max(0, deps.hosted.monthlyCapSeconds - used);
+/** Hosted seconds left this month: in the person's pool, and for the person when they have their own cap. */
+export async function hostedRemaining(deps: TranscriptionDeps, user: User): Promise<{ allowance: HostedAllowance; pool: number; person: number | null } | null> {
+  const a = allowanceOf(deps.hosted, user);
+  if (!a) return null;
+  const month = monthOf(deps.now());
+  const poolUsed = a.pool === ALL ? await deps.store.usedSeconds(month, "hosted") : await deps.store.poolSeconds(month, a.pool);
+  const person = a.personSeconds === undefined ? null : Math.max(0, a.personSeconds - (await deps.store.usedSeconds(month, "hosted", user.id)));
+  return { allowance: a, pool: Math.max(0, a.poolSeconds - poolUsed), person };
+}
+
+/** Hosted seconds this person can still use this month (0 without an allowance). */
+export async function hostedRemainingSeconds(deps: TranscriptionDeps, user: User): Promise<number> {
+  const r = await hostedRemaining(deps, user);
+  return r ? Math.min(r.pool, r.person ?? Infinity) : 0;
 }
 
 /** THE function every AI call goes through. Returns the meeting as it is after the call. */
@@ -113,14 +147,23 @@ export async function startTranscription(
   const key = await resolveKey(deps, user, provider);
   if (!key) throw new TranscriptionError("no_key", 402);
   const seconds = estimateSeconds(m);
-  if (key.source === "hosted" && seconds > (await hostedRemainingSeconds(deps))) throw new TranscriptionError("hosted_cap", 429);
+  let pool: string | null = null;
+  if (key.source === "hosted") {
+    const left = await hostedRemaining(deps, user);
+    if (!left) throw new TranscriptionError("no_key", 402);
+    // The person's own cap first: it is the one they can do something about (wait, or use their key).
+    if (left.person !== null && seconds > left.person) throw new TranscriptionError("hosted_person_cap", 429);
+    if (seconds > left.pool) throw new TranscriptionError("hosted_cap", 429);
+    // The older single pool counts every hosted minute; its rows are stored as the access list's.
+    pool = left.allowance.pool === ALL ? "members" : left.allowance.pool;
+  }
 
   const token = randomToken();
   if (!(await store.claimForTranscription(user.id, m.id, provider, key.source, await sha256Hex(token), options.language ?? null, deps.now(), options.again === true))) {
     throw new TranscriptionError("busy", 409);
   }
   // Book the minutes before the call, so two transcriptions at once cannot both pass the cap.
-  const usageId = await store.addUsage({ userId: user.id, meetingId: m.id, provider, keySource: key.source, seconds, now: deps.now() });
+  const usageId = await store.addUsage({ userId: user.id, meetingId: m.id, provider, keySource: key.source, seconds, now: deps.now(), pool });
   await store.setUsageId(m.id, usageId);
 
   const useUrl = deps.providerAudio === "url";
@@ -191,12 +234,17 @@ export async function finishTranscript(deps: TranscriptionDeps, m: MeetingRow, t
     await deps.store.finalizeUsage(m.usage_id, Math.ceil(seconds));
   }
   await deps.files.delete(rawKey(m.user_id, m.id));
+  await forgetJob(deps, m);
+  return true;
+}
+
+/** Asks the provider to delete its copy of a job, when it offers that. */
+export async function forgetJob(deps: TranscriptionDeps, m: MeetingRow): Promise<void> {
   const transcriber = m.provider ? deps.transcribers[m.provider as Provider] : undefined;
   if (transcriber?.forget && m.job_id) {
     const apiKey = await keyFor(deps, m, transcriber.provider);
     if (apiKey) await transcriber.forget(m.job_id, apiKey);
   }
-  return true;
 }
 
 /**

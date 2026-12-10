@@ -8,8 +8,11 @@ import { MODEL_NAME } from "./models.ts";
 export interface Engine {
   /** What goes in the transcript's `model` field (models.ts, modelName). */
   name?: string;
-  /** Speaker turns. A lower threshold splits voices more readily, a higher one merges them. */
-  diarize(samples: Float32Array, threshold?: number): Segment[];
+  /**
+   * Speaker turns. A lower threshold splits voices more readily, a higher one merges them.
+   * `progress` gets how many parts of the audio are done, when the engine can tell.
+   */
+  diarize(samples: Float32Array, threshold?: number, progress?: (done: number, total: number) => void): Segment[] | Promise<Segment[]>;
   recognize(samples: Float32Array): Recognized;
 }
 
@@ -25,19 +28,26 @@ export interface LocalTranscript {
 }
 
 export interface Steps {
+  /** Speaker separation: parts of the audio done, of the total (only if the engine reports it). */
+  separating?(done: number, total: number): void;
   separated?(voices: number, windows: number): void;
-  recognized?(done: number, total: number): void;
+  /** Speech recognition: voice turns done, and the seconds of speech in them, of the totals. */
+  recognized?(done: number, total: number, seconds: number, totalSeconds: number): void;
 }
 
-export function transcribe(engine: Engine, samples: Float32Array, threshold?: number, steps: Steps = {}): LocalTranscript {
-  const segments = engine.diarize(samples, threshold);
+export async function transcribe(engine: Engine, samples: Float32Array, threshold?: number, steps: Steps = {}): Promise<LocalTranscript> {
+  const segments = await engine.diarize(samples, threshold, steps.separating);
   const windows = splitLong(windowsFrom(segments), samples);
   steps.separated?.(new Set(segments.map((s) => s.speaker)).size, windows.length);
   const langs: (string | undefined)[] = [];
+  // Turns differ in length, so progress counts seconds of speech: the time left follows it better.
+  const totalSeconds = windows.reduce((n, w) => n + (w.end - w.start), 0);
+  let seconds = 0;
   const pieces = windows.map((w, i) => {
     const r = engine.recognize(samples.subarray(Math.floor(w.start * SAMPLE_RATE), Math.ceil(w.end * SAMPLE_RATE)));
     langs.push(r.lang);
-    steps.recognized?.(i + 1, windows.length);
+    seconds += w.end - w.start;
+    steps.recognized?.(i + 1, windows.length, seconds, totalSeconds);
     return { ...w, text: r.text, sentences: sentencesFrom(r, w.start, w.end - w.start) };
   });
   return {

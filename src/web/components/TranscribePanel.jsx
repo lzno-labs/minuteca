@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, KeyRound, Laptop, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 import { api, messageFor } from "../lib/api";
-import { bridgeErrorCode, chosenLocalModel, desktopBridge, hasLocalModels, progressText } from "../lib/desktop";
+import { bridgeErrorCode, chosenLocalModel, desktopBridge, hasLocalModels, progressFraction, progressText, timeLeft, timeLeftText } from "../lib/desktop";
 import { startTranscription } from "../lib/cloud";
 import { AUDIO_LANGUAGES } from "../lib/browser";
 import { keySource, PROVIDER_IDS, usableProvider } from "../lib/providers";
@@ -32,6 +32,8 @@ export default function TranscribePanel({ meeting, me, onMeChange, onStarted, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [progress, setProgress] = useState(null);
+  // First report of the current step with a measurable progress: the speed is measured from there.
+  const firstReport = useRef(null);
   const [localModels, setLocalModels] = useState(null);
   const local = provider === "local";
   // Which local model will run, and whether it downloads first (desktop app 0.1.2 and later).
@@ -61,8 +63,16 @@ export default function TranscribePanel({ meeting, me, onMeChange, onStarted, on
     setBusy(true);
     setError(null);
     setProgress(null);
+    firstReport.current = null;
+    const onProgress = (p) => {
+      const at = Date.now();
+      const fraction = progressFraction(p);
+      if (fraction === null) firstReport.current = null;
+      else if (firstReport.current?.step !== p.step) firstReport.current = { step: p.step, at, fraction };
+      setProgress({ ...p, fraction, left: fraction === null ? null : timeLeft(firstReport.current, { at, fraction }) });
+    };
     try {
-      await bridge.transcribe(meeting.id, (p) => setProgress(p), { model: localModelId ?? undefined });
+      await bridge.transcribe(meeting.id, onProgress, { model: localModelId ?? undefined });
       onStarted?.();
     } catch (err) {
       const code = bridgeErrorCode(err);
@@ -78,12 +88,15 @@ export default function TranscribePanel({ meeting, me, onMeChange, onStarted, on
 
   if (local && busy) {
     const { key, values } = progressText(progress);
+    const measured = progress?.fraction !== null && progress?.fraction !== undefined;
+    const left = measured ? timeLeftText(progress.step, progress.left) : null;
     return (
       <section className="space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-5 text-indigo-900" role="status" aria-live="polite">
         <div className="flex items-center gap-3">
           <Loader2 className="h-6 w-6 shrink-0 animate-spin" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold">{t(key, values)}</p>
+            {left && <p className="text-sm font-medium text-indigo-800">{t(left.key, left.values)}</p>}
             <p className="text-sm text-indigo-700">{t("local.keepOpen")}</p>
           </div>
           <button
@@ -94,9 +107,9 @@ export default function TranscribePanel({ meeting, me, onMeChange, onStarted, on
             <X className="h-4 w-4" /> {t("local.cancel")}
           </button>
         </div>
-        {progress?.total > 0 && (
+        {measured && (
           <div className="h-1.5 overflow-hidden rounded-full bg-indigo-100" aria-hidden="true">
-            <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${Math.min(100, (100 * (progress.done ?? 0)) / progress.total)}%` }} />
+            <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${100 * progress.fraction}%` }} />
           </div>
         )}
       </section>

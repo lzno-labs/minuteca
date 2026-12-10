@@ -75,22 +75,28 @@ describe("audio bytes", () => {
 });
 
 describe("pipeline", () => {
-  it("returns a transcript the server accepts, with the local provider", () => {
+  it("returns a transcript the server accepts, with the local provider", async () => {
     const engine: Engine = {
-      diarize: (_samples, threshold) => (threshold === 0.4 ? [seg(7, 0, 1.5), seg(4, 2, 3)] : []),
+      diarize: async (_samples, threshold, progress) => {
+        progress?.(1, 2);
+        progress?.(2, 2);
+        return threshold === 0.4 ? [seg(7, 0, 1.5), seg(4, 2, 3)] : [];
+      },
       recognize: (s) => ({ text: s.length > SAMPLE_RATE ? "Primera parte." : "Segunda.", tokens: [" Primera", " parte", "."], timestamps: [0, 0.5, 1], durations: [0.4, 0.4, 0.1] }),
     };
     const steps: string[] = [];
-    const t = transcribe(engine, new Float32Array(SAMPLE_RATE * 3), 0.4, {
+    const t = await transcribe(engine, new Float32Array(SAMPLE_RATE * 3), 0.4, {
+      separating: (d, n) => steps.push(`parts ${d}/${n}`),
       separated: (v, w) => steps.push(`voices ${v} windows ${w}`),
-      recognized: (d, n) => steps.push(`${d}/${n}`),
+      recognized: (d, n, s, total) => steps.push(`${d}/${n} ${s}s/${total}s`),
     });
     expect(isTranscript(t)).toBe(true);
     expect(t).toMatchObject({ provider: "local", language: null, duration: 3 });
     expect(t.model).toContain("parakeet-tdt-0.6b-v3");
     expect(t.blocks.map((b) => [b.speaker, b.start, b.text])).toEqual([[0, 0, "Primera parte."], [1, 2, "Segunda."]]);
     expect(t.blocks[1]!.sentences![0]!.start).toBe(2);
-    expect(steps).toEqual(["voices 2 windows 2", "1/2", "2/2"]);
+    // Seconds of speech, not turns: the first turn is 1.5 s, the second 1 s.
+    expect(steps).toEqual(["parts 1/2", "parts 2/2", "voices 2 windows 2", "1/2 1.5s/2.5s", "2/2 2.5s/2.5s"]);
   });
 });
 
@@ -238,13 +244,14 @@ describe("choosing a local speech model (ADR 0007)", () => {
     expect(mostFrequent([undefined])).toBeNull();
   });
 
-  it("names the model and the language in the transcript", () => {
+  it("names the model and the language in the transcript", async () => {
     const engine: Engine = {
       name: modelName("whisper-small"),
       diarize: () => [seg(0, 0, 2), seg(1, 2, 4)],
       recognize: () => ({ text: "Buenos días.", tokens: [], timestamps: [], lang: "es" }),
     };
-    const t = transcribe(engine, new Float32Array(SAMPLE_RATE * 4));
+    // An engine that cannot report progress answers at once.
+    const t = await transcribe(engine, new Float32Array(SAMPLE_RATE * 4));
     expect(t).toMatchObject({ model: modelName("whisper-small"), language: "es" });
     expect(t.blocks[0]!.sentences![0]).toMatchObject({ start: 0, end: 2, text: "Buenos días." });
   });

@@ -54,9 +54,12 @@ enum Joiner {
         guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { return false }
         session.outputURL = url
         session.outputFileType = .m4a
+        // The completion handler only reads the status once the export is over, so sharing the
+        // session with it is safe even though AVAssetExportSession is not Sendable.
+        nonisolated(unsafe) let exporter = session
         return await withCheckedContinuation { continuation in
-            session.exportAsynchronously {
-                continuation.resume(returning: session.status == .completed)
+            exporter.exportAsynchronously {
+                continuation.resume(returning: exporter.status == .completed)
             }
         }
     }

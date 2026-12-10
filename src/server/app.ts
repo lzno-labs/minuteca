@@ -1,7 +1,7 @@
 // HTTP API and static files of minuteca. Runs unchanged on Node (node.ts) and Workers (worker.ts).
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
-import type { Config } from "./config.ts";
+import { normalizeCode, type Config } from "./config.ts";
 import { challengeMatches, randomToken, sha256Hex, TOKEN_RE } from "./crypto.ts";
 import { audioKey, parseRange, rawKey, type FileRange, type Files, type StoredFile } from "./files/files.ts";
 import { pickLanguage, t } from "./i18n.ts";
@@ -15,7 +15,8 @@ import {
   completeFromCallback,
   dropAudioIfAsked,
   finishTranscript,
-  hostedRemainingSeconds,
+  forgetJob,
+  hostedRemaining,
   jobByToken,
   refreshJob,
   startTranscription,
@@ -49,6 +50,20 @@ type C = Context<Env>;
 const LOGIN_MINUTES = 30;
 const WEB_SESSION_DAYS = 30;
 const APP_SESSION_DAYS = 90;
+/** Wrong sign-in codes allowed per emailed link before the link stops working. */
+const CODE_TRIES = 5;
+const CODE_DIGITS = 8;
+
+/** The code that goes with an emailed link: CODE_DIGITS random digits, without modulo bias. */
+export function signInCode(): string {
+  let out = "";
+  while (out.length < CODE_DIGITS) {
+    for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 250 && out.length < CODE_DIGITS) out += String(b % 10);
+  }
+  return out;
+}
+/** Only this is stored: the code salted with its link's hash. */
+const codeHash = (tokenHash: string, code: string) => sha256Hex(`${tokenHash}:${normalizeCode(code)}`);
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const EMAIL_RE = /^[^\s@<>()",;]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,}$/;
@@ -223,8 +238,10 @@ export function createApp(deps: Deps) {
   /* ---------- sign in (docs/adr/0003-access.md) ---------- */
 
   const canSignIn = async (email: string) => {
-    if (config.adminEmails.includes(email)) return true;
+    if (config.adminEmails.includes(email) || config.review?.email === email) return true;
     const u = await store.userByEmail(email);
+    // With open sign-up anyone can, except people an admin blocked.
+    if (config.signup === "open") return u?.role !== "removed";
     return Boolean(u && u.role !== "removed");
   };
 
@@ -245,14 +262,18 @@ export function createApp(deps: Deps) {
     // Same answer whether the email is on the access list or not.
     if (await canSignIn(email)) {
       const token = randomToken();
-      await store.addLoginToken(await sha256Hex(token), email, client, challenge, deps.now() + LOGIN_MINUTES * MINUTE);
+      const tokenHash = await sha256Hex(token);
+      const code = signInCode();
+      await store.addLoginToken(tokenHash, email, client, challenge, deps.now() + LOGIN_MINUTES * MINUTE, await codeHash(tokenHash, code));
+      // The reviewers' account signs in with its fixed code: nobody reads that inbox.
+      if (config.review?.email === email) return c.json({ ok: true });
       const link = `${config.origin}/acceso?t=${token}${desktop ? "&app=desktop" : client === "app" ? "&app=1" : ""}`;
       const lang = c.get("lang");
       try {
         await deps.mail.send({
           to: email,
           subject: t(lang, "mail.signIn.subject"),
-          text: t(lang, desktop ? "mail.signIn.bodyDesktop" : client === "app" ? "mail.signIn.bodyApp" : "mail.signIn.body", { link, minutes: LOGIN_MINUTES }),
+          text: t(lang, desktop ? "mail.signIn.bodyDesktop" : client === "app" ? "mail.signIn.bodyApp" : "mail.signIn.body", { link, code: `${code.slice(0, 4)} ${code.slice(4)}`, minutes: LOGIN_MINUTES }),
         });
       } catch (e) {
         console.error("mail", (e as Error).message);
@@ -268,7 +289,22 @@ export function createApp(deps: Deps) {
     const existing = await store.userByEmail(email);
     if (existing && existing.role !== "removed") return isAdmin && existing.role !== "admin" ? store.saveUser(email, "admin", null, deps.now()) : existing;
     if (isAdmin) return store.saveUser(email, "admin", null, deps.now());
+    // Open sign-up: a new email gets its own account. Someone an admin blocked stays out.
+    if (!existing && (config.signup === "open" || config.review?.email === email)) return store.addSignup(email, deps.now());
     return null;
+  };
+
+  const startWebSession = async (c: C, userId: string) => {
+    const session = randomToken();
+    await store.addSession(await sha256Hex(session), userId, "web", deps.now(), deps.now() + WEB_SESSION_DAYS * DAY);
+    setCookie(c, cookieName, session, { path: "/", httpOnly: true, secure, sameSite: "Lax", maxAge: WEB_SESSION_DAYS * 86_400 });
+    return c.json({ ok: true });
+  };
+  const startAppSession = async (c: C, user: User) => {
+    const session = randomToken();
+    const expiresAt = deps.now() + APP_SESSION_DAYS * DAY;
+    await store.addSession(await sha256Hex(session), user.id, "app", deps.now(), expiresAt);
+    return c.json({ token: session, email: user.email, expiresAt: new Date(expiresAt).toISOString() });
   };
 
   app.post("/api/auth/session", async (c) => {
@@ -279,10 +315,7 @@ export function createApp(deps: Deps) {
     if (!row || row.client !== "web") return err(c, 400, "link_expired");
     const user = await userForEmail(row.email);
     if (!user) return err(c, 403, "not_allowed");
-    const session = randomToken();
-    await store.addSession(await sha256Hex(session), user.id, "web", deps.now(), deps.now() + WEB_SESSION_DAYS * DAY);
-    setCookie(c, cookieName, session, { path: "/", httpOnly: true, secure, sameSite: "Lax", maxAge: WEB_SESSION_DAYS * 86_400 });
-    return c.json({ ok: true });
+    return startWebSession(c, user.id);
   });
 
   app.post("/api/auth/app-token", async (c) => {
@@ -295,11 +328,46 @@ export function createApp(deps: Deps) {
     }
     const user = await userForEmail(row.email);
     if (!user) return err(c, 403, "not_allowed");
-    const session = randomToken();
-    const expiresAt = deps.now() + APP_SESSION_DAYS * DAY;
-    await store.addSession(await sha256Hex(session), user.id, "app", deps.now(), expiresAt);
-    return c.json({ token: session, email: user.email, expiresAt: new Date(expiresAt).toISOString() });
+    return startAppSession(c, user);
   });
+
+  /**
+   * The code in the same email, typed instead of opening the link (the email was read on another
+   * device). Web: starts a cookie session. Apps: also need their verifier, as with the link.
+   */
+  app.post("/api/auth/code", async (c) => {
+    const b = await body<{ email: string; code: string; client: string; verifier: string }>(c);
+    const email = String(b.email ?? "").trim().toLowerCase();
+    const client = b.client === "app" ? "app" : "web";
+    if (client === "web" && !sameOrigin(c)) return err(c, 403, "bad_origin");
+    const ip = deps.clientIp(c.req.raw);
+    if (!(await deps.limits.token.allow(`ip:${ip}`)) || !(await deps.limits.token.allow(`code:${email}`))) return err(c, 429, "too_many");
+    const code = normalizeCode(String(b.code ?? "")).slice(0, 64);
+    const row = EMAIL_RE.test(email) && code ? await store.latestLoginToken(email, client, deps.now()) : null;
+    if (!row?.code_hash) return err(c, 400, "code_invalid");
+    const review = config.review?.email === email ? config.review : null;
+    const good = review ? (await sha256Hex(code)) === (await sha256Hex(review.code)) : (await codeHash(row.token_hash, code)) === row.code_hash;
+    if (!good) {
+      await store.failLoginCode(row.token_hash, CODE_TRIES);
+      return err(c, 400, "code_invalid");
+    }
+    // Single use, like the link it came with.
+    if (!(await store.takeLoginToken(row.token_hash, deps.now()))) return err(c, 400, "code_invalid");
+    if (client === "app" && (!row.challenge || !(await challengeMatches(String(b.verifier ?? ""), row.challenge)))) return err(c, 400, "code_invalid");
+    const user = await userForEmail(email);
+    if (!user) return err(c, 403, "not_allowed");
+    return client === "app" ? startAppSession(c, user) : startWebSession(c, user.id);
+  });
+
+  /** What the sign-in screens need before there is a session. */
+  app.get("/api/info", (c) =>
+    c.json({
+      signup: config.localMode ? "closed" : config.signup,
+      privacyUrl: config.privacyUrl,
+      termsUrl: config.termsUrl,
+      localMode: config.localMode,
+    }),
+  );
 
   const sessionToken = (c: C): { token: string; via: "cookie" | "bearer" } | null => {
     const h = c.req.header("Authorization");
@@ -334,10 +402,12 @@ export function createApp(deps: Deps) {
     const user = c.get("user");
     const month = monthOf(deps.now());
     const keys = await store.providerKeys(user.id);
-    const hostedOn = Boolean(deps.hosted?.allowed(user));
+    const left = await hostedRemaining(tdeps, user);
+    const hostedOn = Boolean(left);
     return c.json({
       email: user.email,
       role: user.role,
+      signup: user.signup,
       provider: user.provider,
       consents: user.consents,
       keysEnabled: Boolean(deps.vault),
@@ -351,7 +421,12 @@ export function createApp(deps: Deps) {
         ownSeconds: await store.usedSeconds(month, "own", user.id),
         hostedSeconds: await store.usedSeconds(month, "hosted", user.id),
       },
-      hosted: hostedOn ? { remainingSeconds: await hostedRemainingSeconds(tdeps), capSeconds: deps.hosted!.monthlyCapSeconds } : null,
+      // A person with their own cap sees that one ("your free hour"); others see the shared pool.
+      hosted: left
+        ? left.person !== null
+          ? { scope: "person", remainingSeconds: Math.min(left.person, left.pool), capSeconds: left.allowance.personSeconds! }
+          : { scope: "pool", remainingSeconds: left.pool, capSeconds: left.allowance.poolSeconds }
+        : null,
       llm: {
         provider: user.llmProvider,
         instructions: user.minutesInstructions,
@@ -372,7 +447,32 @@ export function createApp(deps: Deps) {
       retentionDays: config.retentionDays,
       maxAudioBytes: config.maxAudioBytes,
       localMode: config.localMode,
+      signupOpen: config.signup === "open",
+      privacyUrl: config.privacyUrl,
+      termsUrl: config.termsUrl,
     });
+  });
+
+  /**
+   * Deletes the account and everything in it: meetings, audio, transcripts, minutes, keys and
+   * sessions (Ley 8968, supresión; App Store guideline 5.1.1). The person types their email to
+   * confirm. The usage ledger keeps only minutes per month, without the email.
+   */
+  authed.delete("/me", async (c) => {
+    if (config.localMode) return err(c, 403, "local_mode");
+    const user = c.get("user");
+    const b = await body<{ email: string }>(c);
+    if (String(b.email ?? "").trim().toLowerCase() !== user.email) return err(c, 400, "confirm_email");
+    for (const m of await store.meetingsOf(user.id)) {
+      // A job still running: ask the provider to forget it, when it can (best effort).
+      if (m.status === "transcribing") await forgetJob(tdeps, m).catch(() => {});
+      if (m.audio_key) await files.delete(m.audio_key);
+      await files.delete(rawKey(m.user_id, m.id));
+      await store.deleteMeeting(m.user_id, m.id);
+    }
+    await store.deleteAccount(user.id, user.email);
+    deleteCookie(c, cookieName, { path: "/", secure });
+    return c.json({ ok: true });
   });
 
   authed.put("/me/provider", async (c) => {
@@ -549,6 +649,11 @@ export function createApp(deps: Deps) {
     const size = Number(c.req.header("Content-Length"));
     if (!Number.isInteger(size) || size <= 0) return err(c, 411, "length_required");
     if (size > config.maxAudioBytes) return err(c, 413, "too_large");
+    // Storage caps (a free storage plan): per person who signed up on their own, and for the server.
+    if (config.signupAudioBytes > 0 && c.get("user").signup && (await store.audioBytes(m.user_id, m.id)) + size > config.signupAudioBytes) {
+      return err(c, 507, "storage_full");
+    }
+    if (config.audioStorageBytes > 0 && (await store.audioBytes(null, m.id)) + size > config.audioStorageBytes) return err(c, 503, "server_full");
     const stream = c.req.raw.body;
     if (!stream) return err(c, 400, "empty");
     const key = audioKey(m.user_id, m.id);
@@ -828,6 +933,7 @@ export function createApp(deps: Deps) {
       addedBy: u.added_by,
       addedAt: new Date(u.created_at).toISOString(),
       fixed: config.adminEmails.includes(u.email),
+      signup: u.signup,
     }));
 
   authed.get("/users", adminOnly, async (c) => c.json({ users: await usersJson() }));

@@ -258,6 +258,7 @@ struct RecordingRow: View {
             case .tooLarge: return "state.tooLarge"
             case .server: return "state.server"
             case .audioUnreadable: return "state.unreadable"
+            case .storageFull: return "state.storageFull"
             }
         }
         switch recording.state {

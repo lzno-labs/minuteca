@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ArrowLeft, Check, Download, ExternalLink, KeyRound, Loader2, LogOut, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Download, ExternalLink, KeyRound, Loader2, LogOut, ShieldCheck, Smartphone, Trash2, UserX } from "lucide-react";
 import { api } from "../lib/api";
+import { db } from "../lib/db";
 import { PROVIDER_IDS } from "../lib/providers";
 import { useI18n } from "../i18n";
 import { useConfirm } from "./Confirm";
@@ -9,6 +10,7 @@ import LlmSettings from "./LlmSettings";
 import DesktopAppCard from "./DesktopAppCard";
 import DesktopModeCard from "./DesktopModeCard";
 import LocalModels from "./LocalModels";
+import { LegalLinks } from "./LoginScreen";
 
 const card = "rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm";
 
@@ -59,6 +61,31 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
     const name = t(`providers.${provider}.name`);
     if (await confirm({ title: t("settings.removeKeyTitle", { provider: name }), body: t("settings.removeKeyConfirm"), confirmLabel: t("settings.removeKey"), danger: true })) {
       run(`del:${provider}`, () => api(`/keys/${provider}`, { method: "DELETE" }));
+    }
+  };
+  /** Deletes the account and everything in it (ADR 0010); the person types their email to confirm. */
+  const deleteAccount = async () => {
+    const ok = await confirm({
+      title: t("settings.deleteAccountTitle"),
+      body: t("settings.deleteAccountBody"),
+      typeToConfirm: { label: t("settings.deleteAccountType", { email: me.email }), value: me.email },
+      confirmLabel: t("settings.deleteAccount"),
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy("account");
+    setError(null);
+    try {
+      await api("/me", { method: "DELETE", body: { email: me.email } });
+      try {
+        await db.delete();
+      } catch {
+        // Another tab holds the local copies; they go at its next sign-out.
+      }
+      window.location.replace("/?cuenta-borrada");
+    } catch (err) {
+      setError(err.message);
+      setBusy(null);
     }
   };
   const revoke = async (provider) => {
@@ -218,7 +245,7 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
           </div>
           {me.hosted && (
             <div className="rounded-xl bg-slate-50 p-4">
-              <dt className="text-sm text-slate-500">{t("settings.usageHosted")}</dt>
+              <dt className="text-sm text-slate-500">{t(me.hosted.scope === "person" ? "settings.usageFree" : "settings.usageHosted")}</dt>
               <dd className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{t("settings.minutes", { n: minutes(me.usage.hostedSeconds) })}</dd>
               <dd className="mt-2">
                 <div className="h-1.5 overflow-hidden rounded-full bg-slate-200" aria-hidden>
@@ -227,7 +254,9 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
                     style={{ width: `${Math.min(100, (100 * (me.hosted.capSeconds - me.hosted.remainingSeconds)) / Math.max(1, me.hosted.capSeconds))}%` }}
                   />
                 </div>
-                <p className="mt-1.5 text-xs text-slate-500">{t("settings.hostedLeft", { left: minutes(me.hosted.remainingSeconds), cap: minutes(me.hosted.capSeconds) })}</p>
+                <p className="mt-1.5 text-xs text-slate-500">
+                  {t(me.hosted.scope === "person" ? "settings.hostedLeftPerson" : "settings.hostedLeft", { left: minutes(me.hosted.remainingSeconds), cap: minutes(me.hosted.capSeconds) })}
+                </p>
               </dd>
             </div>
           )}
@@ -298,6 +327,20 @@ export default function SettingsPanel({ me, onMeChange, onBack, onSignOut, setti
             </button>
           )}
         </div>
+        <LegalLinks info={me} className="mt-3 text-xs text-slate-500" />
+        {!me.localMode && (
+          <div className="mt-4 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={deleteAccount}
+              disabled={busy !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+            >
+              {busy === "account" ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserX className="h-4 w-4" />} {t("settings.deleteAccount")}
+            </button>
+            <p className="mt-1.5 text-xs text-slate-500">{t("settings.deleteAccountHint")}</p>
+          </div>
+        )}
       </section>
     </div>
   );

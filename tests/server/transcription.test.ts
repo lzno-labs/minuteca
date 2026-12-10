@@ -117,7 +117,7 @@ describe("hosted keys and the monthly cap", () => {
     expect((await (await t.fetch(`/api/meetings/${one}/transcribe`, { method: "POST", cookie, body: "{}" })).json()).status).toBe("done");
     expect(t.tr.deepgram.calls[0]!.apiKey).toBe("hosted-deepgram-key");
     const me = await (await t.fetch("/api/me", { cookie })).json();
-    expect(me.hosted).toEqual({ remainingSeconds: 80, capSeconds: 200 });
+    expect(me.hosted).toEqual({ scope: "pool", remainingSeconds: 80, capSeconds: 200 });
     expect(me.usage.hostedSeconds).toBe(120);
 
     const two = await t.meetingWithAudio(cookie);

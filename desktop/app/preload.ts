@@ -20,6 +20,7 @@ async function call(channel: string, ...args: unknown[]) {
 
 contextBridge.exposeInMainWorld("minutecaDesktop", {
   requestLink: (email: string) => call("desktop:requestLink", String(email)),
+  signInWithCode: (email: string, code: string) => call("desktop:signInWithCode", String(email), String(code)),
   transcribe: async (meetingId: string, onProgress?: (p: Progress) => void, options?: { model?: string }) => {
     listener = typeof onProgress === "function" ? onProgress : null;
     try {

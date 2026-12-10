@@ -22,9 +22,41 @@ export interface Config {
   convert: "server" | "client";
   /** Time zone for dates in generated minutes. */
   timeZone: string;
+  /**
+   * "closed": only admins and the people they add can sign in (the access list). "open": anyone
+   * who proves they control an email gets an account (docs/adr/0010-open-signup.md).
+   */
+  signup: "open" | "closed";
+  /** Privacy notice and terms of use, linked from the sign-in screens when set (https only). */
+  privacyUrl: string | null;
+  termsUrl: string | null;
+  /** Audio a person who signed up on their own may keep stored, in bytes; 0 is no limit. */
+  signupAudioBytes: number;
+  /** Audio the whole server may keep stored, in bytes (a free storage plan); 0 is no limit. */
+  audioStorageBytes: number;
+  /**
+   * An account for app reviewers (Apple's App Review cannot read our emails): this email signs in
+   * with this code instead of the emailed one. Both must be set, the code at least 12 characters.
+   */
+  review: { email: string; code: string } | null;
 }
 
 export const DEFAULT_MAX_AUDIO_MB = 95; // under the 100 MB request limit of Cloudflare's free plan
+
+const MB = 1024 * 1024;
+const httpsUrl = (v: string | undefined) => (v && /^https:\/\/[^\s]+$/.test(v.trim()) ? v.trim() : null);
+const megabytes = (v: string | undefined) => Math.max(0, Math.floor(Number(v) || 0)) * MB;
+
+function reviewAccount(env: EnvVars): Config["review"] {
+  const email = (env.MINUTECA_REVIEW_EMAIL || "").trim().toLowerCase();
+  const code = normalizeCode(env.MINUTECA_REVIEW_CODE || "");
+  return email.includes("@") && code.length >= 12 ? { email, code } : null;
+}
+
+/** Sign-in codes as people type them: spaces and dashes do not matter, nor does case. */
+export function normalizeCode(code: string): string {
+  return code.replace(/[\s-]/g, "").toUpperCase();
+}
 
 export function appConfig(env: EnvVars, fallbackOrigin: string, defaultConvert: "server" | "client" = "server"): Config {
   const origin = (env.MINUTECA_ORIGIN || fallbackOrigin).replace(/\/$/, "");
@@ -43,6 +75,12 @@ export function appConfig(env: EnvVars, fallbackOrigin: string, defaultConvert: 
     providerAudio,
     timeZone: env.MINUTECA_TZ || "America/Costa_Rica",
     convert: env.MINUTECA_CONVERT === "client" || env.MINUTECA_CONVERT === "server" ? env.MINUTECA_CONVERT : defaultConvert,
+    signup: env.MINUTECA_SIGNUP === "open" ? "open" : "closed",
+    privacyUrl: httpsUrl(env.MINUTECA_PRIVACY_URL),
+    termsUrl: httpsUrl(env.MINUTECA_TERMS_URL),
+    signupAudioBytes: megabytes(env.MINUTECA_SIGNUP_AUDIO_MB),
+    audioStorageBytes: megabytes(env.MINUTECA_AUDIO_STORAGE_MB),
+    review: reviewAccount(env),
   };
 }
 

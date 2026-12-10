@@ -1,6 +1,6 @@
 # ADR-0003: Email link sign-in, the iOS recorder and the access list
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0010
 - **Date:** 2026-11-06
 - **Supersedes:** none
 - **Author:** founding agent (claude)

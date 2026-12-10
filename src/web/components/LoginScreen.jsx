@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Mail, Mic } from "lucide-react";
-import { api } from "../lib/api";
-import { desktopBridge, hasModes } from "../lib/desktop";
+import { api, ApiError, messageFor } from "../lib/api";
+import { bridgeErrorCode, desktopBridge, hasModes } from "../lib/desktop";
 import { useI18n } from "../i18n";
 import LanguageSwitch from "./LanguageSwitch";
 
@@ -19,12 +19,50 @@ export function Shell({ children, icon }) {
   );
 }
 
-/** Sign in without a password: we email a one-time link (docs/adr/0003-access.md). */
+/** The privacy notice and terms of use, when the server has them (open sign-up, ADR 0010). */
+export function LegalLinks({ info, className = "" }) {
+  const { t } = useI18n();
+  if (!info?.privacyUrl && !info?.termsUrl) return null;
+  return (
+    <span className={`inline-flex flex-wrap justify-center gap-x-3 gap-y-1 ${className}`}>
+      {info.termsUrl && (
+        <a href={info.termsUrl} target="_blank" rel="noreferrer" className="underline hover:text-slate-700">
+          {t("common.terms")}
+        </a>
+      )}
+      {info.privacyUrl && (
+        <a href={info.privacyUrl} target="_blank" rel="noreferrer" className="underline hover:text-slate-700">
+          {t("common.privacy")}
+        </a>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Sign in without a password: we email a one-time link and a code (docs/adr/0010-open-signup.md).
+ * With open sign-up, the first sign-in creates the account.
+ */
 export default function LoginScreen() {
   const { t } = useI18n();
   const [email, setEmail] = useState("");
-  const [state, setState] = useState("idle"); // idle | sending | sent
+  const [code, setCode] = useState("");
+  const [state, setState] = useState("idle"); // idle | sending | sent | checking
   const [error, setError] = useState(null);
+  const [info, setInfo] = useState(null);
+  const deleted = new URLSearchParams(window.location.search).has("cuenta-borrada");
+
+  useEffect(() => {
+    api("/info")
+      .then(setInfo)
+      .catch(() => setInfo(null));
+  }, []);
+
+  const bridge = desktopBridge();
+  // The desktop app keeps its own secret for the code too; older versions only take the link.
+  const canUseCode = !bridge || typeof bridge.signInWithCode === "function";
+  const open = info?.signup === "open";
+  const show = (err) => setError(bridge && !(err instanceof ApiError) ? messageFor(bridgeErrorCode(err)) : err.message);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -32,13 +70,28 @@ export default function LoginScreen() {
     setError(null);
     try {
       // In the desktop app the app itself asks for the link, with its own secret (ADR 0003 and 0005).
-      const bridge = desktopBridge();
       if (bridge) await bridge.requestLink(email.trim());
       else await api("/auth/link", { method: "POST", body: { email: email.trim() } });
       setState("sent");
     } catch (err) {
-      setError(err.message);
+      show(err);
       setState("idle");
+    }
+  };
+
+  const enterWithCode = async (e) => {
+    e.preventDefault();
+    setState("checking");
+    setError(null);
+    try {
+      if (bridge) await bridge.signInWithCode(email.trim(), code);
+      else {
+        await api("/auth/code", { method: "POST", body: { email: email.trim(), code } });
+        window.location.replace("/");
+      }
+    } catch (err) {
+      show(err);
+      setState("sent");
     }
   };
 
@@ -46,12 +99,53 @@ export default function LoginScreen() {
     <Shell>
       <h1 className="text-2xl font-bold tracking-tight">minuteca</h1>
       <p className="mt-2 text-sm text-slate-600">{t("login.tagline")}</p>
-      {state === "sent" ? (
-        <div className="mt-6 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900" role="status">
-          <Mail className="mx-auto mb-2 h-6 w-6" />
-          <p className="font-semibold">{t("login.sentTitle")}</p>
-          <p className="mt-1">{t("login.sent", { email: email.trim() })}</p>
-        </div>
+      {deleted && state === "idle" && (
+        <p className="mt-4 rounded-xl bg-slate-100 p-3 text-sm text-slate-700" role="status">
+          {t("login.deleted")}
+        </p>
+      )}
+      {state === "sent" || state === "checking" ? (
+        <>
+          <div className="mt-6 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900" role="status">
+            <Mail className="mx-auto mb-2 h-6 w-6" />
+            <p className="font-semibold">{t("login.sentTitle")}</p>
+            <p className="mt-1">{t(open ? "login.sentOpen" : "login.sent", { email: email.trim() })}</p>
+          </div>
+          {canUseCode && (
+            <form onSubmit={enterWithCode} className="mt-4 space-y-2 text-left">
+              <label className="block text-sm font-medium text-slate-700">
+                {t("login.codeLabel")}
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-center font-mono text-lg tracking-widest focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={state === "checking"}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-surface px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+              >
+                {state === "checking" && <Loader2 className="h-4 w-4 animate-spin" />}
+                {t("login.codeEnter")}
+              </button>
+            </form>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setState("idle");
+              setCode("");
+              setError(null);
+            }}
+            className="mt-3 text-sm text-slate-500 hover:underline"
+          >
+            {t("login.otherEmail")}
+          </button>
+        </>
       ) : (
         <form onSubmit={submit} className="mt-6 space-y-3 text-left">
           <label className="block text-sm font-medium text-slate-700">
@@ -73,14 +167,16 @@ export default function LoginScreen() {
             {state === "sending" && <Loader2 className="h-4 w-4 animate-spin" />}
             {t("login.sendLink")}
           </button>
-          <p className="text-xs text-slate-500">{t("login.onlyList")}</p>
+          <p className="text-xs text-slate-500">{t(open ? "login.openHint" : "login.onlyList")}</p>
+          {open && (info.privacyUrl || info.termsUrl) && <p className="text-xs text-slate-500">{t("login.legal")}</p>}
         </form>
       )}
       {error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
       <p className="mt-6 text-xs text-slate-400">{t("login.retention")}</p>
+      <LegalLinks info={info} className="mt-2 text-xs text-slate-400" />
       {/* The desktop app also works without an account (docs/adr/0009); it restarts in that mode. */}
-      {hasModes(desktopBridge()) && (
-        <button type="button" onClick={() => desktopBridge().setMode("local").catch(() => {})} className="mt-4 text-sm font-medium text-indigo-700 hover:underline">
+      {hasModes(bridge) && (
+        <button type="button" onClick={() => bridge.setMode("local").catch(() => {})} className="mt-4 text-sm font-medium text-indigo-700 hover:underline">
           {t("desktopMode.useLocal")}
         </button>
       )}

@@ -296,7 +296,7 @@ function Workspace({ me, onMeChange, onSignOut }) {
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6 lg:p-8">
             {selectedId === USERS_VIEW && !me.localMode ? (
-              <UsersPanel currentEmail={me.email} onBack={() => select(null)} />
+              <UsersPanel currentEmail={me.email} signupOpen={Boolean(me.signupOpen)} onBack={() => select(null)} />
             ) : selectedId === SETTINGS_VIEW ? (
               <SettingsPanel me={me} onMeChange={onMeChange} onBack={() => select(null)} onSignOut={handleSignOut} settings={settings} onSettingsChange={updateSettings} />
             ) : selectedId === null ? (

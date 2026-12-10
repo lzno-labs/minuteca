@@ -126,6 +126,35 @@ final class APITests: XCTestCase {
         XCTAssertEqual(outcome(status: 401), .signedOut)
         XCTAssertEqual(outcome(status: 413), .giveUp(.tooLarge))
         XCTAssertEqual(outcome(status: 503), .retryLater(.server))
+        XCTAssertEqual(outcome(status: 507), .giveUp(.storageFull))
+    }
+
+    func testCodeSignInCarriesTheVerifier() throws {
+        let req = api.signInWithCode(email: "ana@example.org", code: "12345678", verifier: "v")
+        XCTAssertEqual(req.url?.path, "/api/auth/code")
+        XCTAssertEqual(req.httpMethod, "POST")
+        let body = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: String]
+        XCTAssertEqual(body, ["email": "ana@example.org", "code": "12345678", "client": "app", "verifier": "v"])
+    }
+
+    func testDeleteAccountConfirmsTheEmail() throws {
+        let req = api.deleteAccount(email: "ana@example.org", token: "tok")
+        XCTAssertEqual(req.httpMethod, "DELETE")
+        XCTAssertEqual(req.url?.path, "/api/me")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer tok")
+        let body = try JSONSerialization.jsonObject(with: req.httpBody!) as! [String: String]
+        XCTAssertEqual(body, ["email": "ana@example.org"])
+    }
+
+    func testServerInfo() {
+        let json = #"{"signup":"open","privacyUrl":"https://lzno.app/minuteca/privacidad","termsUrl":"http://x.org/t","localMode":false}"#
+        let info = ServerInfo.parse(Data(json.utf8))
+        XCTAssertEqual(info?.signupOpen, true)
+        XCTAssertEqual(info?.privacyUrl?.absoluteString, "https://lzno.app/minuteca/privacidad")
+        XCTAssertNil(info?.termsUrl)
+        XCTAssertEqual(ServerInfo.parse(Data(#"{"signup":"closed","privacyUrl":null,"termsUrl":null}"#.utf8))?.signupOpen, false)
+        XCTAssertNil(ServerInfo.parse(Data("nope".utf8)))
+        XCTAssertEqual(api.info().url?.path, "/api/info")
     }
 }
 
@@ -148,6 +177,13 @@ final class SignInTests: XCTestCase {
         XCTAssertEqual(ServerAddress.parse("http://localhost:8787")?.absoluteString, "http://localhost:8787")
         XCTAssertNil(ServerAddress.parse("http://minuteca.example.org"))
         XCTAssertNil(ServerAddress.parse(""))
+    }
+
+    func testCodeAsTyped() {
+        XCTAssertEqual(SignInCode.normalize(" 1234 5678 "), "12345678")
+        XCTAssertEqual(SignInCode.normalize("1234-5678"), "12345678")
+        XCTAssertNil(SignInCode.normalize("  "))
+        XCTAssertNil(SignInCode.normalize(String(repeating: "1", count: 65)))
     }
 
     func testEmail() {

@@ -107,7 +107,7 @@ final class RecorderService: NSObject, ObservableObject {
     private func activateSession() throws {
         let session = AVAudioSession.sharedInstance()
         // .record keeps the microphone with the screen locked (UIBackgroundModes: audio).
-        try session.setCategory(.record, mode: .default, options: [.allowBluetooth])
+        try session.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
         try session.setActive(true)
     }
 

@@ -183,6 +183,7 @@ function CloudAccount({ bridge, host }) {
   const [account, setAccount] = useState(undefined); // undefined: loading; null: not connected
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -234,9 +235,36 @@ function CloudAccount({ bridge, host }) {
           </button>
         </div>
       ) : sent ? (
-        <p className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">
-          <Mail className="h-4 w-4 shrink-0" /> {t("desktopMode.linkSent")}
-        </p>
+        <>
+          <p className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">
+            <Mail className="h-4 w-4 shrink-0" /> {t("desktopMode.linkSent")}
+          </p>
+          {/* The code in the same email (ADR 0010), for when it was read on another device. */}
+          {typeof bridge.signInWithCode === "function" && (
+            <form
+              className="mt-2 flex flex-wrap items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                act(() => bridge.signInWithCode(email.trim(), code));
+              }}
+            >
+              <label className="block min-w-0 flex-1 text-xs font-medium text-slate-600">
+                {t("login.codeLabel")}
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-surface px-3 py-2 font-mono text-sm tracking-widest focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                />
+              </label>
+              <button type="submit" disabled={busy} className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-60">
+                {t("login.codeEnter")}
+              </button>
+            </form>
+          )}
+        </>
       ) : (
         <form
           className="mt-3 flex flex-wrap items-end gap-2"

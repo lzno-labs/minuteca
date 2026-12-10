@@ -98,6 +98,8 @@ export const LOCAL_ERRORS = new Set([
   "too_many",
   "mail_failed",
   "invalid_email",
+  "code_invalid",
+  "not_allowed",
   "already_uploaded",
   "too_large",
   "invalid_minutes",

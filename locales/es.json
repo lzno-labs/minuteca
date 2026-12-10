@@ -9,7 +9,9 @@
     "cancel": "Cancelar",
     "retry": "Reintentar",
     "audio": "Audio",
-    "interfaceLanguage": "Idioma de la interfaz"
+    "interfaceLanguage": "Idioma de la interfaz",
+    "terms": "Términos de uso",
+    "privacy": "Aviso de privacidad"
   },
   "login": {
     "tagline": "Graba reuniones presenciales y obtén la transcripción con el nombre de cada persona, lista para tu minuta.",
@@ -17,8 +19,15 @@
     "sendLink": "Enviarme un enlace para entrar",
     "onlyList": "Solo pueden entrar las personas de la lista de acceso. No usamos contraseñas.",
     "sentTitle": "Revisa tu correo",
-    "sent": "Si {email} está en la lista de acceso, te llegó un enlace para entrar. Vence en 30 minutos.",
-    "retention": "Tus reuniones son privadas y se borran solas a los 30 días."
+    "sent": "Si {email} está en la lista de acceso, te llegó un enlace y un código para entrar. Vencen en 30 minutos.",
+    "retention": "Tus reuniones son privadas y se borran solas a los 30 días.",
+    "openHint": "Si es tu primera vez, se crea tu cuenta. No usamos contraseñas.",
+    "legal": "Al continuar aceptas los términos de uso y el aviso de privacidad de minuteca.",
+    "sentOpen": "Te enviamos a {email} un enlace y un código para entrar. Vencen en 30 minutos.",
+    "codeLabel": "¿Abriste el correo en otro equipo? Escribe el código",
+    "codeEnter": "Entrar con el código",
+    "otherEmail": "Usar otro correo",
+    "deleted": "Tu cuenta y todos sus datos se borraron."
   },
   "access": {
     "webHint": "Toca el botón para entrar en este navegador.",
@@ -235,7 +244,10 @@
     "loading": "Cargando usuarios…",
     "empty": "Aún no hay usuarios.",
     "hint": "La persona entra con un enlace a ese correo. Los cambios se aplican de inmediato.",
-    "removeShort": "Quitar acceso"
+    "removeShort": "Quitar acceso",
+    "subtitleOpen": "Cualquiera puede crear su cuenta. Las personas que agregues aquí entran a la lista de acceso y los administradores pueden cambiarla.",
+    "signedUp": "Se registró por su cuenta",
+    "addToList": "Agregar a la lista"
   },
   "pwa": {
     "install": "Instalar app",
@@ -349,7 +361,14 @@
     "deleteAudio": "Borrar el audio de la nube al terminar de transcribir",
     "deleteAudioHint": "El audio se borra de los servidores de minuteca apenas llega la transcripción. Después ya no podrás escucharlo ni volver a transcribir la reunión.",
     "dataHintLocal": "Tus reuniones se guardan en esta computadora hasta que las elimines. Descárgalas en JSON cuando quieras.",
-    "dataHintLocalDays": "Tus reuniones se guardan en esta computadora y se borran solas a los {days} días. Descárgalas en JSON cuando quieras."
+    "dataHintLocalDays": "Tus reuniones se guardan en esta computadora y se borran solas a los {days} días. Descárgalas en JSON cuando quieras.",
+    "usageFree": "Tus minutos gratis",
+    "hostedLeftPerson": "Te quedan {left} de tus {cap} min gratis este mes.",
+    "deleteAccount": "Borrar mi cuenta",
+    "deleteAccountTitle": "¿Borrar tu cuenta?",
+    "deleteAccountBody": "Se borran para siempre tus reuniones, audios, transcripciones, minutas y claves. No se puede deshacer. Si quieres una copia, usa antes «Descargar todos mis datos».",
+    "deleteAccountType": "Para confirmar, escribe {email}",
+    "deleteAccountHint": "Borra tu cuenta y todo lo que tiene. Puedes volver a crear una cuando quieras."
   },
   "errors": {
     "generic": "Algo falló (HTTP {status}). Inténtalo de nuevo.",
@@ -418,14 +437,19 @@
     "llm_overloaded": "El proveedor está saturado o falló de su lado. Intenta de nuevo en unos minutos.",
     "invalid_setting": "Ajuste no válido.",
     "local_mode": "Esta app guarda tus reuniones en la computadora, sin cuenta.",
-    "already_uploaded": "Esta reunión ya está en tu cuenta."
+    "already_uploaded": "Esta reunión ya está en tu cuenta.",
+    "code_invalid": "Ese código no sirve o ya venció. Usa el del correo más reciente o pide otro.",
+    "confirm_email": "Escribe tu correo tal como aparece para confirmar.",
+    "storage_full": "Llegaste al máximo de audio guardado en tu cuenta. Borra reuniones viejas o su audio para subir más.",
+    "server_full": "El servicio no tiene espacio para más audio en este momento. Intenta más tarde.",
+    "hosted_person_cap": "Ya usaste tus minutos gratis de este mes. Puedes usar tu propia clave, el modo local de la app de escritorio o esperar al mes siguiente."
   },
   "mail": {
     "signIn": {
-      "subject": "Tu enlace para entrar a minuteca",
-      "body": "Hola:\n\nPara entrar a minuteca, abre este enlace en los próximos {minutes} minutos:\n\n{link}\n\nSi no lo pediste, ignora este correo.\n\nminuteca",
-      "bodyApp": "Hola:\n\nPara entrar a la grabadora de minuteca, abre este enlace en tu iPhone en los próximos {minutes} minutos y toca «Abrir en la grabadora»:\n\n{link}\n\nSi no lo pediste, ignora este correo.\n\nminuteca",
-      "bodyDesktop": "Hola:\n\nPara entrar a minuteca en tu computadora, abre este enlace en esa misma computadora en los próximos {minutes} minutos y toca «Abrir en la app de minuteca»:\n\n{link}\n\nSi no lo pediste, ignora este correo.\n\nminuteca"
+      "subject": "Tu enlace y código para entrar a minuteca",
+      "body": "Hola:\n\nPara entrar a minuteca, abre este enlace en los próximos {minutes} minutos:\n\n{link}\n\nSi leíste este correo en otro equipo, escribe este código en la pantalla de entrada: {code}\n\nSi no lo pediste, ignora este correo.\n\nminuteca",
+      "bodyApp": "Hola:\n\nPara entrar a la grabadora de minuteca, abre este enlace en tu iPhone en los próximos {minutes} minutos y toca «Abrir en la grabadora»:\n\n{link}\n\nSi leíste este correo en otro equipo, escribe este código en la grabadora: {code}\n\nSi no lo pediste, ignora este correo.\n\nminuteca",
+      "bodyDesktop": "Hola:\n\nPara entrar a minuteca en tu computadora, abre este enlace en esa misma computadora en los próximos {minutes} minutos y toca «Abrir en la app de minuteca»:\n\n{link}\n\nSi leíste este correo en otro equipo, escribe este código en la app: {code}\n\nSi no lo pediste, ignora este correo.\n\nminuteca"
     }
   },
   "prompts": {

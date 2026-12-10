@@ -3,6 +3,7 @@
 
 "app.title" = "minuteca";
 "common.done" = "Listo";
+"common.cancel" = "Cancelar";
 
 "signin.title" = "minuteca";
 "signin.tagline" = "Graba tus reuniones aunque bloquees la pantalla. La transcripción está en la web.";
@@ -10,7 +11,7 @@
 "signin.send" = "Enviarme un enlace para entrar";
 "signin.onlyList" = "Solo pueden entrar las personas de la lista de acceso. No usamos contraseñas.";
 "signin.sentTitle" = "Revisa tu correo";
-"signin.sent %@" = "Si %@ está en la lista de acceso, te llegó un enlace. Ábrelo en este iPhone y toca «Abrir en la grabadora».";
+"signin.sent %@" = "Si %@ está en la lista de acceso, te llegó un enlace y un código. Abre el enlace en este iPhone y toca «Abrir en la grabadora», o escribe el código aquí.";
 "signin.cancel" = "Usar otro correo";
 "signin.server" = "Servidor";
 "signin.serverPlaceholder" = "minuteca.ejemplo.org";
@@ -23,6 +24,16 @@
 "signin.badLink" = "Ese enlace no es válido.";
 "signin.otherDevice" = "Abre el enlace en el mismo iPhone donde lo pediste, o pide otro.";
 "signin.expired" = "El enlace ya se usó o venció. Pide otro.";
+"signin.openHint" = "Si es tu primera vez, se crea tu cuenta. No usamos contraseñas.";
+"signin.legal" = "Al continuar aceptas los términos de uso y el aviso de privacidad de minuteca.";
+"signin.sentOpen %@" = "Te enviamos a %@ un enlace y un código. Abre el enlace en este iPhone y toca «Abrir en la grabadora», o escribe el código aquí.";
+"signin.codeHeader" = "¿Abriste el correo en otro equipo?";
+"signin.code" = "Código del correo";
+"signin.codeEnter" = "Entrar con el código";
+"signin.codeInvalid" = "Ese código no sirve o ya venció. Usa el del correo más reciente o pide otro.";
+"signin.notAllowed" = "Ese correo no está en la lista de acceso de este servidor.";
+"signin.terms" = "Términos de uso";
+"signin.privacy" = "Aviso de privacidad";
 
 "lock.title" = "minuteca está bloqueada";
 "lock.unlock" = "Desbloquear";
@@ -62,6 +73,7 @@
 "state.tooLarge" = "Demasiado grande para subirla";
 "state.server" = "El servidor no respondió: se reintentará";
 "state.unreadable" = "No se pudo preparar el audio";
+"state.storageFull" = "Tu cuenta llegó al máximo de audio: borra reuniones en la web";
 
 "settings.title" = "Ajustes";
 "settings.openWeb" = "Abrir minuteca en la web";
@@ -73,3 +85,14 @@
 "settings.signOutHint" = "Las grabaciones que no se han subido se quedan en este iPhone.";
 "settings.signOutConfirm" = "¿Cerrar sesión en este iPhone?";
 "settings.privacy" = "El audio se guarda en este iPhone y se sube solo a tu servidor de minuteca. Nada sale hacia un servicio de transcripción hasta que lo pidas en la web.";
+"settings.terms" = "Términos de uso";
+"settings.privacyNotice" = "Aviso de privacidad";
+"settings.deleteAccount" = "Borrar mi cuenta";
+"settings.deleteHint" = "Borra tu cuenta en el servidor con todas tus reuniones, y las grabaciones de este iPhone. No se puede deshacer.";
+"settings.deleteWhileRecording" = "Detén la grabación antes de borrar tu cuenta.";
+"settings.deleteTitle" = "¿Borrar tu cuenta?";
+"settings.deleteMessage %@" = "Se borran para siempre tus reuniones, audios, transcripciones y minutas, y las grabaciones de este iPhone. Para confirmar, escribe %@.";
+"settings.deleteEmail" = "Tu correo";
+"settings.deleteMismatch" = "El correo no coincide. No se borró nada.";
+"settings.deleteFailed" = "No se pudo borrar la cuenta. Inténtalo de nuevo.";
+"settings.deleteSignIn" = "Tu sesión se cerró. Entra de nuevo para borrar tu cuenta.";

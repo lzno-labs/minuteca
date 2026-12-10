@@ -64,6 +64,8 @@ public enum UploadProblem: String, Codable, Sendable {
     case tooLarge
     case server
     case audioUnreadable
+    /// The account reached its audio storage limit.
+    case storageFull
 }
 
 /// What the uploader has to do next for a recording.

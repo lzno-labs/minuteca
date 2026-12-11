@@ -66,6 +66,7 @@
     "resumeShort": "Reanudar",
     "stop": "Detener y subir",
     "stopShort": "Detener y subir",
+    "stopLocal": "Detener y guardar",
     "autosaved": "Guardado local automático cada 5 s · {size}",
     "audioLanguage": "Idioma del audio",
     "micLevel": "Nivel del micrófono",
@@ -82,6 +83,7 @@
       "diskWarning": "No se pudo guardar el audio en el almacenamiento local (¿disco lleno?). La grabación continúa en memoria: no cierres esta pestaña hasta que se transcriba.",
       "recorderError": "Error de grabación: {message}. El audio capturado hasta ahora está guardado.",
       "micDisconnected": "El micrófono se desconectó. La grabación se detuvo; el audio capturado hasta ahora está guardado.",
+      "systemAudioEnded": "Se dejó de compartir el audio del sistema. La grabación se detuvo; el audio capturado hasta ahora está guardado.",
       "unknown": "desconocido"
     },
     "destinationAuto": "Al detener, el audio se sube a minuteca y se transcribe con {provider}.",

@@ -321,6 +321,7 @@ function Workspace({ me, onMeChange, onSignOut }) {
                   disabled={Boolean(job && !job.error)}
                   destination={destination}
                   needsKey={!provider && !onComputer}
+                  local={me.localMode}
                   onOpenSettings={() => select(SETTINGS_VIEW)}
                   iosNotice={isIosBrowser() ? t("recorder.iosNotice") : null}
                 />

@@ -13,11 +13,12 @@ import { SAMPLE_RATE } from "./engine/blocks.ts";
 import { compare, readReference } from "./engine/compare.ts";
 import { CREDITS, DEFAULT_SPEECH, defaultModelsDir, ensureModels, filesFor, SPEECH_MODELS, speechModel } from "./engine/models.ts";
 import { type LocalTranscript, transcribe } from "./engine/pipeline.ts";
-import { DEFAULT_THRESHOLD, sherpaEngine } from "./engine/sherpa.ts";
+import { DEFAULT_THRESHOLD, sherpaEngine, whisperLanguage } from "./engine/sherpa.ts";
 
-const USAGE = "usage: npm run local:transcribe -- <audio> [--model parakeet-v3] [--compare <file.txt|file.json>] [--threshold 0.5] [--models <dir>] [--threads N]\n" +
+const USAGE = "usage: npm run local:transcribe -- <audio> [--model parakeet-v3] [--compare <file.txt|file.json>] [--threshold 0.5] [--language es] [--models <dir>] [--threads N]\n" +
   `  --model: ${SPEECH_MODELS.map((m) => m.id).join(", ")} (default ${DEFAULT_SPEECH})\n` +
-  "  --threshold: lower (0.4) if two people came out as one voice, higher (0.6) if one person came out as several";
+  "  --threshold: lower (0.4) if two people came out as one voice, higher (0.6) if one person came out as several\n" +
+  "  --language: the audio's language for Whisper (es, en, ...); without it Whisper detects it, and Parakeet always does";
 
 const clock = (s: number) => {
   const t = Math.max(0, Math.floor(s));
@@ -42,6 +43,7 @@ async function main() {
       compare: { type: "string" },
       models: { type: "string" },
       threads: { type: "string" },
+      language: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -68,7 +70,9 @@ async function main() {
   const seconds = samples.length / SAMPLE_RATE;
   const started = performance.now();
   status(`Separating voices in ${clock(seconds)} of audio...`);
-  const t = await transcribe(sherpaEngine(dir, threads, undefined, model.id), samples, threshold, {
+  const language = whisperLanguage(values.language);
+  if (values.language && !language) throw new Error("--language must be a two letter code, for example es");
+  const t = await transcribe(sherpaEngine(dir, threads, undefined, model.id, undefined, language), samples, threshold, {
     separating: (done, total) => status(`Separating voices: ${Math.round((100 * done) / total)}%`),
     separated: (voices) => status(`Found ${voices} voices. Transcribing...`),
     recognized: (done, total) => status(`Transcribing: ${done} of ${total} turns`),

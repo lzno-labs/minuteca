@@ -10,6 +10,7 @@ import { compare, parseTxt, readReference, speakerAgreement, wordErrorRate, word
 import { MODEL_FILES, SPEAKER_FILES, SPEECH_MODELS, deleteSpeechModel, downloadedModels, ensureModels, filesFor, modelName, speechModel } from "../../desktop/engine/models.ts";
 import { assess, catalog, recommended, threadsFor } from "../../desktop/engine/recommend.ts";
 import { type Engine, transcribe } from "../../desktop/engine/pipeline.ts";
+import { sherpaEngine, whisperLanguage } from "../../desktop/engine/sherpa.ts";
 import { isTranscript } from "../../src/server/transcriber/transcriber.ts";
 
 const seg = (speaker: number, start: number, end: number) => ({ speaker, start, end });
@@ -254,5 +255,46 @@ describe("choosing a local speech model (ADR 0007)", () => {
     const t = await transcribe(engine, new Float32Array(SAMPLE_RATE * 4));
     expect(t).toMatchObject({ model: modelName("whisper-small"), language: "es" });
     expect(t.blocks[0]!.sentences![0]).toMatchObject({ start: 0, end: 2, text: "Buenos días." });
+  });
+});
+
+describe("the audio's language", () => {
+  /** A stand-in for sherpa-onnx that keeps the recognizer settings it was given. */
+  const fakeSherpa = (lang = "") => {
+    const configs: { modelConfig: { whisper?: { language: string } } }[] = [];
+    class OfflineRecognizer {
+      constructor(config: (typeof configs)[number]) {
+        configs.push(config);
+      }
+      createStream() {
+        return { acceptWaveform() {} };
+      }
+      decode() {}
+      getResult() {
+        return { text: "hola", tokens: [], timestamps: [], lang };
+      }
+    }
+    return { configs, module: { OfflineRecognizer, OfflineSpeakerDiarization: class {} } };
+  };
+
+  it("keeps only a two letter code", () => {
+    expect(whisperLanguage("es")).toBe("es");
+    for (const code of ["", "multi", "ES", "../es", 7, null]) expect(whisperLanguage(code)).toBe("");
+  });
+
+  it("tells Whisper the language the person chose, so short turns stay in it", () => {
+    const fake = fakeSherpa();
+    const engine = sherpaEngine("/models", 1, fake.module, "whisper-base", null, "es");
+    expect(fake.configs[0]!.modelConfig.whisper!.language).toBe("es");
+    expect(engine.recognize(new Float32Array(16)).lang).toBe("es");
+    sherpaEngine("/models", 1, fake.module, "whisper-base", null, "multi");
+    expect(fake.configs[1]!.modelConfig.whisper!.language).toBe("");
+  });
+
+  it("leaves Parakeet to detect the language, as it cannot be told", () => {
+    const fake = fakeSherpa();
+    const engine = sherpaEngine("/models", 1, fake.module, "parakeet-v3", null, "es");
+    expect(fake.configs[0]!.modelConfig.whisper).toBeUndefined();
+    expect(engine.recognize(new Float32Array(16)).lang).toBeUndefined();
   });
 });

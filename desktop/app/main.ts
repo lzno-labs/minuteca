@@ -389,6 +389,8 @@ ipcMain.handle("desktop:transcribe", async (e, meetingId: unknown, options: unkn
   if (!windowToken()) return { error: "signed_out" };
   // The model the person chose in Settings; the engine accepts only ids from its catalog.
   const model = speechModel((options as { model?: unknown } | undefined)?.model)?.id;
+  // The audio's language, for Whisper; the engine keeps only a two letter code.
+  const language = (options as { language?: unknown } | undefined)?.language;
   const progress = (p: unknown) => e.sender.isDestroyed() || e.sender.send("desktop:progress", p);
   const worker = forkEngine();
   job = { worker, cancelled: false };
@@ -406,7 +408,7 @@ ipcMain.handle("desktop:transcribe", async (e, meetingId: unknown, options: unkn
     const samples = await decode(bytes);
     if (job.cancelled) return { error: "cancelled" };
     progress({ step: "voices" });
-    const transcript = await ask(worker, { type: "transcribe", samples, model }, progress);
+    const transcript = await ask(worker, { type: "transcribe", samples, model, language: typeof language === "string" ? language : "" }, progress);
     progress({ step: "save" });
     const saved = await api(`/meetings/${meetingId}/transcript/local`, { method: "PUT", body: JSON.stringify({ transcript }) });
     if (!saved.ok) return { error: errorCode(((await saved.json().catch(() => ({}))) as { error?: string }).error) };

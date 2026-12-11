@@ -606,6 +606,7 @@
     "cancelled": "The transcription was cancelled.",
     "failed": "Could not transcribe on this computer: {reason}",
     "explainModel": "With {model}. The audio is transcribed here, without sending it to any AI provider and at no cost.",
+    "parakeetLanguage": "Parakeet detects the language on its own and sometimes gets it wrong on short phrases. If it mixes languages, transcribe with Whisper, which uses the language you choose.",
     "firstDownload": "The model downloads first, only once ({size} MB).",
     "changeModel": "Change model"
   },

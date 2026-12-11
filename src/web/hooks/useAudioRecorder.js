@@ -52,7 +52,9 @@ async function createMixedAudioStream(micStream, recordSystemAudio) {
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const micSource = audioCtx.createMediaStreamSource(micStream);
     const systemSource = audioCtx.createMediaStreamSource(systemStream);
-    const destination = audioCtx.createMediaStreamAudioDestination();
+    const destination = audioCtx.createMediaStreamDestination();
+    // A context made after awaiting the screen sharing prompt can start suspended; it would record silence.
+    if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
 
     // Balance: system audio (70%) + microphone (30%) to avoid clipping
     const systemGain = audioCtx.createGain();
@@ -344,11 +346,15 @@ export function useAudioRecorder() {
       setError(t("recorder.errors.recorderError", { message: e.error?.message || t("recorder.errors.unknown") }));
       stopRef.current?.();
     };
-    // Mic unplugged / permission revoked mid-meeting.
-    stream.getAudioTracks()[0]?.addEventListener("ended", () => {
-      setWarning(t("recorder.errors.micDisconnected"));
-      stopRef.current?.();
-    });
+    // A source that ends mid-meeting (mic unplugged, permission revoked, screen sharing stopped) stops
+    // the recording. The mixed stream's own track never ends, so the sources are watched.
+    const stopWhenEnded = (track, message) =>
+      track?.addEventListener("ended", () => {
+        setWarning(t(message));
+        stopRef.current?.();
+      });
+    stopWhenEnded(streamData.micStream?.getAudioTracks()[0], "recorder.errors.micDisconnected");
+    stopWhenEnded(streamData.systemStream?.getAudioTracks()[0], "recorder.errors.systemAudioEnded");
 
     recorder.start(TIMESLICE_MS);
     setSessionId(sessionId);

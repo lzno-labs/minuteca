@@ -66,6 +66,7 @@
     "resumeShort": "Resume",
     "stop": "Stop and upload",
     "stopShort": "Stop and upload",
+    "stopLocal": "Stop and save",
     "autosaved": "Auto-saved locally every 5 s · {size}",
     "audioLanguage": "Audio language",
     "micLevel": "Microphone level",
@@ -82,6 +83,7 @@
       "diskWarning": "Could not save audio to local storage (disk full?). Recording continues in memory: don't close this tab until it's transcribed.",
       "recorderError": "Recorder error: {message}. Audio captured so far is saved.",
       "micDisconnected": "The microphone disconnected. Recording stopped; audio captured so far is saved.",
+      "systemAudioEnded": "System audio stopped being shared. Recording stopped; audio captured so far is saved.",
       "unknown": "unknown"
     },
     "destinationAuto": "When you stop, the audio is uploaded to minuteca and transcribed with {provider}.",

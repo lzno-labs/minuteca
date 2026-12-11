@@ -4,7 +4,7 @@ import { formatBytes, formatClock } from "../lib/format";
 import { AUDIO_LANGUAGES } from "../lib/browser";
 import { useI18n } from "../i18n";
 
-export default function Recorder({ recorder, onStop, settings, onSettingsChange, disabled, destination, iosNotice, needsKey, onOpenSettings }) {
+export default function Recorder({ recorder, onStop, settings, onSettingsChange, disabled, destination, iosNotice, needsKey, onOpenSettings, local }) {
   const { t } = useI18n();
   const { status, elapsedMs, bytes, analyser, error, warning, start, pause, resume, supportsSystemAudio } = recorder;
   const recording = status === "recording";
@@ -61,8 +61,8 @@ export default function Recorder({ recorder, onStop, settings, onSettingsChange,
                 onClick={onStop}
                 disabled={busy}
                 className="relative flex h-20 w-20 items-center justify-center rounded-full bg-ink text-on-ink shadow-lg transition hover:bg-ink/90 focus:outline-none focus-visible:ring-4 focus-visible:ring-slate-300 disabled:opacity-50"
-                aria-label={t("recorder.stop")}
-                title={t("recorder.stopShort")}
+                aria-label={t(local ? "recorder.stopLocal" : "recorder.stop")}
+                title={t(local ? "recorder.stopLocal" : "recorder.stopShort")}
               >
                 {recording && <span className="animate-pulse-ring absolute inset-0 rounded-full bg-rose-500" />}
                 {busy ? <Loader2 className="relative h-8 w-8 animate-spin" /> : <Square className="relative h-7 w-7 fill-current" />}

@@ -24,6 +24,10 @@ export interface User {
   deleteAudio: boolean;
   /** Created their own account (open sign-up) rather than being added by an admin (docs/adr/0010-open-signup.md). */
   signup: boolean;
+  /** Each change asked of the model becomes a new version (else it changes the version in place, with undo). */
+  minutesNewVersion: boolean;
+  /** Versions of a meeting's minutes kept; past it, the oldest goes (docs/design/minutes-chat.md). */
+  minutesKeep: MinutesKeep;
 }
 
 /** Steps that can run on their own after a transcription, in this order. */
@@ -66,8 +70,35 @@ function archiveTranscript(id: string, now: number, statuses: string[]) {
   ];
 }
 
-/** Versions of a meeting's minutes kept, so people can compare language models. */
-export const MAX_MINUTES_VERSIONS = 10;
+/**
+ * Versions of a meeting's minutes a person can choose to keep, to compare language models and to
+ * go back after a change (docs/design/minutes-chat.md). 10 unless they choose otherwise.
+ */
+export const MINUTES_KEEP = [5, 10, 20, 30] as const;
+export type MinutesKeep = (typeof MINUTES_KEEP)[number];
+export const isMinutesKeep = (n: unknown): n is MinutesKeep => MINUTES_KEEP.includes(n as MinutesKeep);
+const DEFAULT_KEEP: MinutesKeep = 10;
+/** The most versions anyone keeps: a meeting sent from the desktop app can bring this many. */
+export const MAX_MINUTES_VERSIONS = 30;
+/** Turns of the conversation about the minutes kept per meeting. */
+export const MAX_CHAT_TURNS = 50;
+
+/** A request about the minutes and the model's reply (docs/design/minutes-chat.md). */
+export interface ChatTurnRow {
+  id: number;
+  meeting_id: string;
+  /** The version the request was about. */
+  minutes_id: number | null;
+  /** The version it produced or changed; null when the model only answered. */
+  result_id: number | null;
+  /** The heading of the part asked about, if any. */
+  part: string | null;
+  request: string;
+  reply: string;
+  provider: string;
+  model: string;
+  created_at: number;
+}
 
 export interface MinutesRow {
   id: number;
@@ -182,6 +213,8 @@ function userFrom(row: Record<string, unknown> | null): User | null {
     autoSteps: autoList(row.auto_steps),
     deleteAudio: Number(row.delete_audio ?? 0) === 1,
     signup: Number(row.signup ?? 0) === 1,
+    minutesNewVersion: Number(row.minutes_new_version ?? 1) !== 0,
+    minutesKeep: isMinutesKeep(Number(row.minutes_keep)) ? (Number(row.minutes_keep) as MinutesKeep) : DEFAULT_KEEP,
   };
 }
 
@@ -256,6 +289,9 @@ export class Store {
   }
   async setLlmSettings(userId: string, s: { provider: LlmProviderId | null; models: Partial<Record<LlmProviderId, string>>; instructions: string }) {
     await this.db.run("UPDATE users SET llm_provider = ?, llm_models = ?, minutes_instructions = ? WHERE id = ?", [s.provider, JSON.stringify(s.models), s.instructions, userId]);
+  }
+  async setMinutesChange(userId: string, s: { newVersion: boolean; keep: MinutesKeep }) {
+    await this.db.run("UPDATE users SET minutes_new_version = ?, minutes_keep = ? WHERE id = ?", [s.newVersion ? 1 : 0, s.keep, userId]);
   }
   async setDeleteAudio(userId: string, on: boolean) {
     await this.db.run("UPDATE users SET delete_audio = ? WHERE id = ?", [on ? 1 : 0, userId]);
@@ -355,6 +391,7 @@ export class Store {
     await this.db.batch([
       { sql: "DELETE FROM transcripts WHERE meeting_id IN (SELECT id FROM meetings WHERE id = ? AND user_id = ?)", params: [id, userId] },
       { sql: "DELETE FROM minutes WHERE meeting_id IN (SELECT id FROM meetings WHERE id = ? AND user_id = ?)", params: [id, userId] },
+      { sql: "DELETE FROM minutes_chat WHERE meeting_id IN (SELECT id FROM meetings WHERE id = ? AND user_id = ?)", params: [id, userId] },
       { sql: "DELETE FROM transcript_versions WHERE meeting_id IN (SELECT id FROM meetings WHERE id = ? AND user_id = ?)", params: [id, userId] },
       { sql: "DELETE FROM meetings WHERE id = ? AND user_id = ?", params: [id, userId] },
     ]);
@@ -430,9 +467,10 @@ export class Store {
   /**
    * A meeting transcribed elsewhere, sent whole by the desktop app's local mode (docs/design/desktop-local-mode.md):
    * its transcript, voice names and minutes, as they were. Nothing was paid here and nothing runs on its own.
+   * Only the newest `keep` versions of the minutes stay (the person's setting here).
    * False when the meeting is not waiting for a transcript (already done, or a job is running).
    */
-  async importTranscript(userId: string, id: string, t: Transcript, speakerNames: Record<string, string>, minutes: ImportedMinutes[]): Promise<boolean> {
+  async importTranscript(userId: string, id: string, t: Transcript, speakerNames: Record<string, string>, minutes: ImportedMinutes[], keep: number = DEFAULT_KEEP): Promise<boolean> {
     const row = await this.db.first<{ status: MeetingStatus }>("SELECT status FROM meetings WHERE id = ? AND user_id = ?", [id, userId]);
     if (!row || !["created", "uploaded", "error"].includes(row.status)) return false;
     await this.db.batch([
@@ -444,7 +482,7 @@ export class Store {
       // Oldest first, so the newest keeps the highest id, as when they were made.
       ...[...minutes]
         .sort((a, b) => a.createdAt - b.createdAt)
-        .slice(-MAX_MINUTES_VERSIONS)
+        .slice(-keep)
         .map((m) => ({
           sql: "INSERT INTO minutes (meeting_id, body, provider, model, edited, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
           params: [id, m.body, m.provider, m.model, m.edited ? 1 : 0, m.createdAt, Math.max(m.createdAt, m.updatedAt)],
@@ -550,13 +588,21 @@ export class Store {
       ? this.db.first<MinutesRow>(`SELECT ${MINUTES_COLUMNS} FROM minutes WHERE meeting_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`, [meetingId])
       : this.db.first<MinutesRow>(`SELECT ${MINUTES_COLUMNS} FROM minutes WHERE meeting_id = ? AND id = ?`, [meetingId, id]);
   }
-  /** A new version; only the newest MAX_MINUTES_VERSIONS are kept. */
-  async addMinutes(meetingId: string, m: { body: string; provider: string; model: string }, now: number) {
-    await this.db.run("INSERT INTO minutes (meeting_id, body, provider, model, edited, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)", [meetingId, m.body, m.provider, m.model, now, now]);
-    await this.db.run(
-      "DELETE FROM minutes WHERE meeting_id = ? AND id NOT IN (SELECT id FROM minutes WHERE meeting_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)",
-      [meetingId, meetingId, MAX_MINUTES_VERSIONS],
+  /**
+   * A new version, generated or made from another one on request (revisedWith); only the newest
+   * `keep` are kept, the oldest going first and never the new one. Returns its id.
+   */
+  async addMinutes(meetingId: string, m: { body: string; provider: string; model: string; revisedWith?: string }, now: number, keep: number = DEFAULT_KEEP): Promise<number> {
+    const row = await this.db.first<{ id: number }>(
+      "INSERT INTO minutes (meeting_id, body, provider, model, edited, revised_with, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+      [meetingId, m.body, m.provider, m.model, m.revisedWith ? 1 : 0, m.revisedWith ?? null, now, now],
     );
+    const id = row!.id;
+    await this.db.run(
+      "DELETE FROM minutes WHERE meeting_id = ? AND id != ? AND id NOT IN (SELECT id FROM minutes WHERE meeting_id = ? AND id != ? ORDER BY created_at DESC, id DESC LIMIT ?)",
+      [meetingId, id, meetingId, id, Math.max(0, keep - 1)],
+    );
+    return id;
   }
   /**
    * Changes a version's text, by hand or on request to a model (revisedWith); the previous text can
@@ -591,10 +637,28 @@ export class Store {
     );
     return changes > 0 ? "ok" : "changed";
   }
-  /** One version, or all of them. */
+  /** One version, or all of them. The conversation about them goes with the last one. */
   async deleteMinutes(meetingId: string, id?: number) {
     if (id === undefined) await this.db.run("DELETE FROM minutes WHERE meeting_id = ?", [meetingId]);
     else await this.db.run("DELETE FROM minutes WHERE meeting_id = ? AND id = ?", [meetingId, id]);
+    await this.db.run("DELETE FROM minutes_chat WHERE meeting_id = ? AND NOT EXISTS (SELECT 1 FROM minutes WHERE meeting_id = ?)", [meetingId, meetingId]);
+  }
+
+  /* ---------- the conversation about the minutes (docs/design/minutes-chat.md) ---------- */
+
+  /** The turns kept, oldest first; with `last`, only the newest that many. */
+  async minutesChat(meetingId: string, last = MAX_CHAT_TURNS) {
+    const rows = await this.db.all<ChatTurnRow>("SELECT * FROM minutes_chat WHERE meeting_id = ? ORDER BY id DESC LIMIT ?", [meetingId, last]);
+    return rows.reverse();
+  }
+  /** A turn; only the newest MAX_CHAT_TURNS stay. */
+  async addChatTurn(t: { meetingId: string; minutesId: number; resultId: number | null; part: string | null; request: string; reply: string; provider: string; model: string }, now: number): Promise<ChatTurnRow> {
+    const row = await this.db.first<ChatTurnRow>(
+      "INSERT INTO minutes_chat (meeting_id, minutes_id, result_id, part, request, reply, provider, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+      [t.meetingId, t.minutesId, t.resultId, t.part, t.request, t.reply, t.provider, t.model, now],
+    );
+    await this.db.run("DELETE FROM minutes_chat WHERE meeting_id = ? AND id NOT IN (SELECT id FROM minutes_chat WHERE meeting_id = ? ORDER BY id DESC LIMIT ?)", [t.meetingId, t.meetingId, MAX_CHAT_TURNS]);
+    return row!;
   }
   async addLlmUsage(u: { userId: string; meetingId: string | null; provider: string; model: string; purpose: string; inputTokens: number; outputTokens: number; now: number }) {
     await this.db.run(

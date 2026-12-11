@@ -1,7 +1,7 @@
 # Design: asking for changes to the minutes as a conversation
 
 - **Issue:** owner request, 2026-12-11 ("«Pedir cambios a la minuta» more like a chat: ask for changes step by step, the model says what it changed, then ask for more as a conversation; a setting for whether each request saves a new version, and how many versions are kept at most, so the history is not endless")
-- **Status:** Proposed
+- **Status:** Accepted (approved by the owner on 2026-12-11; built as described, with the notes under "As built")
 - **Author:** founding agent (claude)
 - **Touches:** AI (more requests per meeting, earlier turns sent as context), data (a conversation stored with each meeting, a per person version cap)
 
@@ -98,3 +98,11 @@ Out of scope:
 - **Web tests:** the version selector labels.
 - **Manual check:** checked in the desktop app and in a browser against a fake model.
 - **Rollback:** revert the PR. Migration `0008` only adds a table and columns.
+
+## As built
+
+- The conversation also goes when the last version of the minutes is deleted: with no minutes left, it is about nothing on screen.
+- A meeting sent from the desktop app may bring up to 30 versions (the most anyone keeps); the account keeps the newest its person keeps.
+- The same text back from the model, give or take blank lines at the ends, counts as no change: the turn is an answer only.
+- A reply left unclosed ends where `<minuta>` or `<parte>` starts, and Markdown left outside a reply is read as the text, so a model that half follows the format still works.
+- "Deshacer" shows on the last turn while nothing changed that version since; after it, the turn offers "Ver esta versión" like the others.

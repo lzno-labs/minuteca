@@ -37,6 +37,16 @@ describe("importing a meeting from the desktop app", () => {
     expect((await again.json()).error).toBe("already_uploaded");
   });
 
+  it("keeps only as many versions of the minutes as the person keeps, the newest", async () => {
+    t = setup();
+    const cookie = await t.signIn();
+    await t.fetch("/api/me/llm", { method: "PUT", cookie, body: json({ keep: 5 }) });
+    const id = await t.meetingWithAudio(cookie);
+    expect((await t.fetch(`/api/meetings/${id}/import`, { method: "PUT", cookie, body: json({ transcript: transcript(), minutes: minutes(12) }) })).status).toBe(200);
+    const m = await (await t.fetch(`/api/meetings/${id}`, { cookie })).json();
+    expect(m.minutesVersions.map((v: { body: string }) => v.body)).toEqual(["# Minuta 12", "# Minuta 11", "# Minuta 10", "# Minuta 9", "# Minuta 8"]);
+  });
+
   it("works without audio, and with a transcript made on the computer", async () => {
     t = setup();
     const cookie = await t.signIn();
@@ -68,7 +78,7 @@ describe("importing a meeting from the desktop app", () => {
     expect(await codes({ transcript: { ...transcript(), provider: "evil" } })).toEqual([400, "invalid_transcript"]);
     expect(await codes({ transcript: { ...transcript(), blocks: [], duration: 0 } })).toEqual([400, "invalid_transcript"]);
     expect(await codes({ transcript: transcript(), speakerNames: { ana: "Ana" } })).toEqual([400, "invalid_speakers"]);
-    expect(await codes({ transcript: transcript(), minutes: minutes(11) })).toEqual([400, "invalid_minutes"]);
+    expect(await codes({ transcript: transcript(), minutes: minutes(31) })).toEqual([400, "invalid_minutes"]);
     expect(await codes({ transcript: transcript(), minutes: [{ ...minutes(1)[0], provider: "nobody" }] })).toEqual([400, "invalid_minutes"]);
     expect(await codes({ transcript: transcript(), minutes: [{ ...minutes(1)[0], body: " " }] })).toEqual([400, "invalid_minutes"]);
     expect((await (await t.fetch(`/api/meetings/${id}`, { cookie })).json()).status).toBe("uploaded");

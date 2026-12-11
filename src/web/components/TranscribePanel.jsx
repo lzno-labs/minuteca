@@ -72,7 +72,8 @@ export default function TranscribePanel({ meeting, me, onMeChange, onStarted, on
       setProgress({ ...p, fraction, left: fraction === null ? null : timeLeft(firstReport.current, { at, fraction }) });
     };
     try {
-      await bridge.transcribe(meeting.id, onProgress, { model: localModelId ?? undefined });
+      // Whisper is told the audio's language; Parakeet detects it on its own.
+      await bridge.transcribe(meeting.id, onProgress, { model: localModelId ?? undefined, language: language === "multi" ? "" : language });
       onStarted?.();
     } catch (err) {
       const code = bridgeErrorCode(err);
@@ -237,8 +238,9 @@ export default function TranscribePanel({ meeting, me, onMeChange, onStarted, on
         </div>
       )}
 
-      {/* The local engine detects the language itself; cloud providers can be told. */}
-      {!local && (
+      {/* Cloud providers and Whisper can be told the language; Parakeet detects it on its own. */}
+      {local && localModel?.kind === "parakeet" && <p className="text-xs leading-relaxed text-slate-500">{t("local.parakeetLanguage")}</p>}
+      {(!local || localModel?.kind === "whisper") && (
         <div>
           <button
             type="button"

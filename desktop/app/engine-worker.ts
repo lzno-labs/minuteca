@@ -9,7 +9,7 @@ import { availableParallelism } from "node:os";
 import { DEFAULT_SPEECH, defaultModelsDir, deleteSpeechModel, downloadedModels, ensureModels, filesFor, speechModel } from "../engine/models.ts";
 import { transcribe } from "../engine/pipeline.ts";
 import { threadsFor } from "../engine/recommend.ts";
-import { DEFAULT_THRESHOLD, sherpaEngine } from "../engine/sherpa.ts";
+import { DEFAULT_THRESHOLD, sherpaEngine, whisperLanguage } from "../engine/sherpa.ts";
 import { toFloat32 } from "./core.ts";
 
 interface Port {
@@ -28,7 +28,7 @@ async function models(id: string) {
 }
 
 port.on("message", async ({ data }) => {
-  const m = data as { type: string; samples?: Int16Array; model?: unknown };
+  const m = data as { type: string; samples?: Int16Array; model?: unknown; language?: unknown };
   try {
     // Only ids from the catalog reach the file system; anything else means the default model.
     const id = speechModel(m.model)?.id ?? DEFAULT_SPEECH;
@@ -44,7 +44,7 @@ port.on("message", async ({ data }) => {
       await models(id);
       send({ type: "progress", step: "voices" });
       // Bundled as CommonJS; the native module stays outside the bundle, unpacked from the app archive.
-      const engine = sherpaEngine(dir, threads, require("sherpa-onnx-node"), id, require("sherpa-onnx-node/addon.js"));
+      const engine = sherpaEngine(dir, threads, require("sherpa-onnx-node"), id, require("sherpa-onnx-node/addon.js"), whisperLanguage(m.language));
       const t = await transcribe(engine, toFloat32(m.samples), DEFAULT_THRESHOLD, {
         separating: (done, total) => send({ type: "progress", step: "voices", done, total }),
         recognized: (_turns, _total, seconds, totalSeconds) => send({ type: "progress", step: "text", done: Math.round(seconds), total: Math.max(1, Math.round(totalSeconds)) }),

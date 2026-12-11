@@ -21,10 +21,13 @@ async function call(channel: string, ...args: unknown[]) {
 contextBridge.exposeInMainWorld("minutecaDesktop", {
   requestLink: (email: string) => call("desktop:requestLink", String(email)),
   signInWithCode: (email: string, code: string) => call("desktop:signInWithCode", String(email), String(code)),
-  transcribe: async (meetingId: string, onProgress?: (p: Progress) => void, options?: { model?: string }) => {
+  transcribe: async (meetingId: string, onProgress?: (p: Progress) => void, options?: { model?: string; language?: string }) => {
     listener = typeof onProgress === "function" ? onProgress : null;
     try {
-      return await call("desktop:transcribe", String(meetingId), { model: typeof options?.model === "string" ? options.model : undefined });
+      return await call("desktop:transcribe", String(meetingId), {
+        model: typeof options?.model === "string" ? options.model : undefined,
+        language: typeof options?.language === "string" ? options.language : undefined,
+      });
     } finally {
       listener = null;
     }

@@ -37,7 +37,19 @@ interface RawSegment {
   speaker: number;
 }
 
-export function sherpaEngine(dir: string, threads: number, module: unknown = loadSherpa(), model: SpeechModelId = DEFAULT_SPEECH, addon: unknown = loadAddon()): Engine {
+/** A language Whisper can be told ("es"), or "" to let it detect one; anything else counts as "". */
+export function whisperLanguage(code: unknown): string {
+  return typeof code === "string" && /^[a-z]{2}$/.test(code) ? code : "";
+}
+
+export function sherpaEngine(
+  dir: string,
+  threads: number,
+  module: unknown = loadSherpa(),
+  model: SpeechModelId = DEFAULT_SPEECH,
+  addon: unknown = loadAddon(),
+  language = "",
+): Engine {
   const sherpa = module as any;
   // sherpa-onnx-node 2.0.1 has speaker separation with progress, off the main thread, in its native
   // addon but not in its OfflineSpeakerDiarization class. Without it, the plain call (no progress).
@@ -58,8 +70,9 @@ export function sherpaEngine(dir: string, threads: number, module: unknown = loa
     modelConfig:
       speech.kind === "whisper"
         ? {
-            // An empty language lets Whisper detect it; it is reported with each result.
-            whisper: { encoder: file("encoder.int8.onnx"), decoder: file("decoder.int8.onnx"), language: "", task: "transcribe", tailPaddings: -1 },
+            // The meeting's language when the person chose one: on short or unclear turns, a Whisper
+            // left to guess drifts into another language. Empty lets it detect the language per turn.
+            whisper: { encoder: file("encoder.int8.onnx"), decoder: file("decoder.int8.onnx"), language: whisperLanguage(language), task: "transcribe", tailPaddings: -1 },
             tokens: file("tokens.txt"),
             numThreads: threads,
             provider: "cpu",
@@ -89,7 +102,8 @@ export function sherpaEngine(dir: string, threads: number, module: unknown = loa
       stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples });
       recognizer.decode(stream);
       const r = recognizer.getResult(stream);
-      return { text: r.text ?? "", tokens: r.tokens ?? [], timestamps: r.timestamps ?? [], durations: r.durations, lang: r.lang || undefined };
+      const told = speech.kind === "whisper" ? whisperLanguage(language) : "";
+      return { text: r.text ?? "", tokens: r.tokens ?? [], timestamps: r.timestamps ?? [], durations: r.durations, lang: r.lang || told || undefined };
     },
   };
 }

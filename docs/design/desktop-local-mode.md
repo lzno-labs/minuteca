@@ -42,7 +42,7 @@ ADR-0009 (this decision), ADR-0005 (desktop app, engine), ADR-0007 (local speech
   3. sends the transcript, voice names and every version of the minutes to a new route, `PUT /api/meetings/:id/import`.
 - **The new route:**
   - It accepts only a meeting that is not transcribed yet.
-  - The transcript must come from a known provider or this computer. Minutes must come from a known language model, at most 10 versions.
+  - The transcript must come from a known provider or this computer. Minutes must come from a known language model, at most 30 versions (the most anyone keeps); the account keeps the newest its person keeps (docs/design/minutes-chat.md).
   - It records no usage, starts no automatic steps, and applies the "delete the cloud audio" option.
   - A second upload answers 409 `already_uploaded`. One cut halfway is finished: the audio already there is not sent again.
 - **When the audio stays here:** when it is larger than the cloud accepts (95 MB on Cloudflare), or when the account deletes audio once transcribed. The texts still go, and the message says why. A meeting not transcribed yet goes with its audio only, so the cloud can transcribe it, or not at all if the audio cannot go.

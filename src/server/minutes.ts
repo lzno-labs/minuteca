@@ -7,7 +7,7 @@
 import { hasLanguage, t } from "./i18n.ts";
 import type { KeyVault } from "./keys.ts";
 import { isLlmProvider, LlmError, type LlmAdapter, type LlmProviderId, type LlmRequest, type LlmResult } from "./llm/llm.ts";
-import type { MeetingRow, MinutesRow, Store, User } from "./storage/store.ts";
+import type { ChatTurnRow, MeetingRow, MinutesRow, Store, User } from "./storage/store.ts";
 import type { Transcript } from "./transcriber/transcriber.ts";
 
 export interface MinutesDeps {
@@ -244,8 +244,8 @@ export async function generateMinutes(deps: MinutesDeps, user: User, meetingId: 
     },
   });
   // A new version each time, so different models can be compared side by side.
-  await deps.store.addMinutes(m.id, { body: result.text, provider: result.provider, model: result.model }, deps.now());
-  return (await deps.store.minutes(m.id))!;
+  const id = await deps.store.addMinutes(m.id, { body: result.text, provider: result.provider, model: result.model }, deps.now(), user.minutesKeep);
+  return (await deps.store.minutes(m.id, id))!;
 }
 
 /* ---------- automatic steps (docs/design/automatic-minutes-and-revisions.md) ---------- */
@@ -270,9 +270,13 @@ export async function autoMinutes(deps: MinutesDeps, user: User, meetingId: stri
   return generateMinutes(deps, user, meetingId, lang);
 }
 
-/* ---------- revising minutes on request ---------- */
+/* ---------- asking for changes to the minutes, as a conversation (docs/design/minutes-chat.md) ---------- */
 
 export const MAX_REQUEST = 2000;
+/** A reply is one to three sentences; anything longer is cut. */
+const MAX_REPLY = 1500;
+/** Earlier turns sent with each request, so "even shorter" builds on what came before. */
+const CONTEXT_TURNS = 10;
 
 /** A model's Markdown without a code fence around all of it. */
 export function cleanMarkdown(text: string): string {
@@ -281,10 +285,55 @@ export function cleanMarkdown(text: string): string {
   return (fenced ? fenced[1]! : s).trim();
 }
 
+/** The text inside the first of these tags; an opened tag the answer never closes runs to the end. */
+function tagged(text: string, names: string[]): { inner: string; outer: string } | null {
+  for (const name of names) {
+    const m = new RegExp(`<${name}>([\\s\\S]*?)(?:</${name}>|$)`, "i").exec(text);
+    if (m) return { inner: m[1]!, outer: m[0] };
+  }
+  return null;
+}
+
 /**
- * Changes a version of the minutes as the person asks ("add that Ana presents it on Friday"), all
- * of it or one part (a section, as the app shows it). The model gets the transcript to check facts.
- * The change can be undone; it is refused if the minutes changed meanwhile.
+ * A model's answer to a request: a short reply (`<respuesta>`) and the changed text (`<minuta>`,
+ * or `<parte>` for one part), either of which can be missing. Tags in Spanish or English are read
+ * alike. An answer without tags is the changed text, as before the conversation existed, so weaker
+ * local models still work; Markdown left outside a reply is too.
+ */
+export function parseRevision(text: string, kind: "whole" | "part"): { reply: string | null; body: string | null } {
+  const reply = tagged(text, ["respuesta", "reply"]);
+  const body = tagged(text, kind === "whole" ? ["minuta", "minutes"] : ["parte", "part"]);
+  // A reply never closed runs only to where the text starts.
+  const replyText = reply ? reply.inner.split(/<(?:minuta|minutes|parte|part)>/i)[0]!.trim().slice(0, MAX_REPLY) || null : null;
+  if (body) return { reply: replyText, body: cleanMarkdown(body.inner) || null };
+  if (!reply) return { reply: null, body: cleanMarkdown(text) || null };
+  const rest = cleanMarkdown(text.replace(reply.outer, ""));
+  return { reply: replyText, body: /^(#{1,6}\s|\s*[-*]\s)/m.test(rest) ? rest : null };
+}
+
+/** The heading of a part, as the conversation shows it ("Acuerdos"). */
+const partTitle = (part: string) =>
+  (part.trim().split("\n")[0] ?? "")
+    .replace(/^#{1,6}\s+/, "")
+    .trim()
+    .slice(0, 120);
+
+/** Earlier turns, oldest first, as lines for the prompt (requests and replies only, never old texts). */
+function conversation(lang: string, turns: ChatTurnRow[]): string {
+  if (!turns.length) return "";
+  const lines = turns.flatMap((x) => [
+    x.part ? t(lang, "prompts.revise.turnPersonPart", { part: x.part, text: x.request }) : t(lang, "prompts.revise.turnPerson", { text: x.request }),
+    t(lang, "prompts.revise.turnModel", { text: x.reply }),
+  ]);
+  return t(lang, "prompts.revise.conversation", { turns: lines.join("\n") });
+}
+
+/**
+ * One turn of the conversation about the minutes: the person asks for a change to a version, all
+ * of it or one part (a section, as the app shows it), or asks a question. The model gets the
+ * transcript to check facts and the last turns to follow the thread, and says what it changed.
+ * Per the person's setting, a change becomes a new version (the newest `minutesKeep` are kept) or
+ * changes the version in place, with undo. Refused if the text asked about changed meanwhile.
  */
 export async function reviseMinutes(
   deps: MinutesDeps,
@@ -293,7 +342,7 @@ export async function reviseMinutes(
   versionId: number,
   uiLang: string,
   req: { instruction?: unknown; part?: unknown; provider?: unknown },
-): Promise<MinutesRow> {
+): Promise<{ minutes: MinutesRow; turn: ChatTurnRow }> {
   const instruction = typeof req.instruction === "string" ? req.instruction.trim() : "";
   if (!instruction || instruction.length > MAX_REQUEST) throw new MinutesError("invalid_instruction", 400);
   if (req.part !== undefined && (typeof req.part !== "string" || !req.part.trim())) throw new MinutesError("invalid_instruction", 400);
@@ -305,36 +354,66 @@ export async function reviseMinutes(
   const start = part === undefined ? 0 : current.body.indexOf(part);
   if (start < 0) throw new MinutesError("minutes_changed", 409);
   const label = (s: number) => names[String(s)]?.trim() || defaultName(lang, s);
+  const kind = part === undefined ? "whole" : "part";
   const result = await runLlm(deps, user, {
     purpose: "revise",
     meetingId: m.id,
     provider: req.provider,
     request: {
       system: t(lang, "prompts.revise.system"),
-      prompt: t(lang, part === undefined ? "prompts.revise.whole" : "prompts.revise.part", {
+      prompt: t(lang, `prompts.revise.${kind}`, {
         title: m.title,
         participants: [...new Set(tr.blocks.map((b) => label(b.speaker)))].join(", "),
         transcript: transcriptLines(tr, label),
         minutes: current.body,
         part: part?.trim() ?? "",
+        conversation: conversation(lang, await deps.store.minutesChat(m.id, CONTEXT_TURNS)),
         request: instruction,
       }),
       maxTokens: 16000,
       effort: part === undefined ? "medium" : "low",
     },
   });
-  let text = cleanMarkdown(result.text);
-  let body = text;
-  if (part !== undefined) {
+
+  const answer = parseRevision(result.text, kind);
+  let body: string | null = answer.body;
+  if (body !== null && part !== undefined) {
     // Only the part comes back: keep its heading if the model dropped it, and the spacing around it.
     const heading = part.trim().split("\n")[0]!;
-    if (/^#{1,6}\s/.test(heading) && !/^#{1,6}\s/.test(text)) text = `${heading}\n\n${text}`;
+    if (/^#{1,6}\s/.test(heading) && !/^#{1,6}\s/.test(body)) body = `${heading}\n\n${body}`;
     const lead = /^\s*/.exec(part)![0];
     const trail = /\s*$/.exec(part)![0];
-    body = current.body.slice(0, start) + lead + text + trail + current.body.slice(start + part.length);
+    body = current.body.slice(0, start) + lead + body + trail + current.body.slice(start + part.length);
   }
-  const outcome = await deps.store.editMinutes(m.id, current.id, body, deps.now(), { revisedWith: result.provider, expected: current.body });
-  if (outcome === "not_found") throw new MinutesError("not_found", 404);
-  if (outcome === "changed") throw new MinutesError("minutes_changed", 409);
-  return (await deps.store.minutes(m.id, current.id))!;
+  // The same text back, give or take blank lines at the ends, is no change.
+  const changed = body !== null && body.trim() !== current.body.trim();
+
+  // The text asked about must still be there, as it was, whatever the setting.
+  const now = deps.now();
+  let resultId: number | null = null;
+  if (changed && user.minutesNewVersion) {
+    const source = await deps.store.minutes(m.id, current.id);
+    if (!source) throw new MinutesError("not_found", 404);
+    if (source.body !== current.body) throw new MinutesError("minutes_changed", 409);
+    resultId = await deps.store.addMinutes(m.id, { body: body!, provider: current.provider, model: current.model, revisedWith: result.provider }, now, user.minutesKeep);
+  } else if (changed) {
+    const outcome = await deps.store.editMinutes(m.id, current.id, body!, now, { revisedWith: result.provider, expected: current.body });
+    if (outcome === "not_found") throw new MinutesError("not_found", 404);
+    if (outcome === "changed") throw new MinutesError("minutes_changed", 409);
+    resultId = current.id;
+  }
+  const turn = await deps.store.addChatTurn(
+    {
+      meetingId: m.id,
+      minutesId: current.id,
+      resultId,
+      part: part === undefined ? null : partTitle(part) || null,
+      request: instruction,
+      reply: answer.reply ?? t(lang, changed ? "prompts.revise.changed" : "prompts.revise.unchanged"),
+      provider: result.provider,
+      model: result.model,
+    },
+    now,
+  );
+  return { minutes: (await deps.store.minutes(m.id, resultId ?? current.id)) ?? current, turn };
 }

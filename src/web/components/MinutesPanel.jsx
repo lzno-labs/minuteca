@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
-import { Check, Copy, Download, FileDown, FileText, Loader2, Pencil, Plus, Settings, Share2, Sparkles, Trash2, Undo2, WandSparkles } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, Download, FileDown, FileText, Loader2, Pencil, Plus, Settings, Share2, Sparkles, Trash2, Undo2, WandSparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { llmMissing, startingLlm } from "../lib/llm";
 import { minutesSections, replaceSection } from "../lib/sections";
 import LlmChoice from "./LlmChoice";
+import MinutesChat from "./MinutesChat";
+import { MAX_VERSION_TABS, versionLabel } from "../lib/versions";
 import { markdownToText, renderMarkdown } from "../lib/markdown";
 import { fileBaseName } from "../lib/format";
 import { copyToClipboard, downloadText } from "../lib/browser";
@@ -20,8 +22,9 @@ const field =
  * The minutes of a meeting, written by a language model the person configured (with their own key),
  * then theirs to edit, copy, share or download. Always labelled as AI-generated. Each generation is
  * a new version, so different models can be compared (docs/design/minutes-with-llm.md). Each part
- * can be edited by hand or changed on request to the model, and every change can be undone
- * (docs/design/automatic-minutes-and-revisions.md).
+ * can be edited by hand or changed on request to the model (docs/design/automatic-minutes-and-revisions.md),
+ * and changes are asked for in a conversation under the minutes; each one becomes a new version or
+ * changes this one in place, with undo, per the person's setting (docs/design/minutes-chat.md).
  */
 export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpenSettings, autoWriting = null }) {
   const { t, locale } = useI18n();
@@ -34,7 +37,8 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
   const [editing, setEditing] = useState(null); // draft of the whole text
   const [partEdit, setPartEdit] = useState(null); // { index, text }
   const [ask, setAsk] = useState(null); // { index, text }: a request for one part
-  const [askAll, setAskAll] = useState("");
+  const [pending, setPending] = useState(null); // { text, provider }: a request to the whole minutes, waiting
+  const [chatError, setChatError] = useState(null);
   const [copied, setCopied] = useState(false);
   const versions = meeting.minutesVersions ?? (meeting.minutes ? [meeting.minutes] : []);
   const [selected, setSelected] = useState(null);
@@ -46,11 +50,19 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
   const base = `${fileBaseName(meeting.title)}_minuta`;
   const day = (iso) => new Date(iso).toLocaleString(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const working = saving || revising !== null;
+  const shownIndex = minutes ? versions.findIndex((v) => v.id === minutes.id) : -1;
+  // A few versions show as tabs; more as a compact selector.
+  const asTabs = versions.length >= 2 && MAX_VERSION_TABS >= versions.length;
+  const turns = meeting.minutesChat ?? [];
 
   const closeForms = () => {
     setEditing(null);
     setPartEdit(null);
     setAsk(null);
+  };
+  const pick = (id) => {
+    closeForms();
+    setSelected(id);
   };
 
   // Nothing is replaced: each generation is a new version, shown first.
@@ -84,30 +96,38 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
     }
   };
 
-  // The model rereads the transcript and changes all of it, or one part, as the person asks.
+  // The model rereads the transcript and changes all of it, or one part, as the person asks, and
+  // says what it did. A new version, when it makes one, comes on screen. True once answered.
   const revise = async (target, instruction) => {
-    if (!instruction.trim() || !(await ensure(provider))) return;
+    if (!instruction.trim() || !(await ensure(provider))) return false;
+    const all = target === "all";
     setRevising(target);
     setError(null);
+    setChatError(null);
+    if (all) setPending({ text: instruction.trim(), provider });
     try {
-      const part = target === "all" ? {} : { part: sections[target].text };
-      await api(`/meetings/${meeting.id}/minutes/${minutes.id}/revise`, { method: "POST", body: { instruction: instruction.trim(), provider, ...part } });
-      if (target === "all") setAskAll("");
+      const part = all ? {} : { part: sections[target].text };
+      const r = await api(`/meetings/${meeting.id}/minutes/${minutes.id}/revise`, { method: "POST", body: { instruction: instruction.trim(), provider, ...part } });
+      if (r?.turn?.resultId) setSelected(r.turn.resultId);
       setAsk(null);
       await onChanged();
+      return true;
     } catch (err) {
-      setError(err.message);
+      (all ? setChatError : setError)(err.message);
+      return false;
     } finally {
       setRevising(null);
+      setPending(null);
     }
   };
 
-  const undo = async () => {
+  const undo = async (id = minutes.id) => {
     setSaving(true);
     setError(null);
     try {
-      await api(`/meetings/${meeting.id}/minutes/${minutes.id}/undo`, { method: "POST" });
+      await api(`/meetings/${meeting.id}/minutes/${id}/undo`, { method: "POST" });
       closeForms();
+      setSelected(id);
       await onChanged();
     } catch (err) {
       setError(err.message);
@@ -264,7 +284,29 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
           {t("minutes.more")}
         </Menu>
       </div>
-      {versions.length > 1 && (
+      {!asTabs && versions.length > 1 && (
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={() => pick(versions[shownIndex + 1].id)} disabled={shownIndex >= versions.length - 1} aria-label={t("minutes.previousVersion")} title={t("minutes.previousVersion")} className={`${iconButton} p-2`}>
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <select
+            value={minutes.id}
+            onChange={(e) => pick(Number(e.target.value))}
+            aria-label={t("minutes.versions")}
+            className="min-w-0 flex-1 truncate rounded-xl border border-slate-200 bg-surface px-3 py-2 text-sm text-slate-700 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+          >
+            {versions.map((v, i) => (
+              <option key={v.id} value={v.id}>
+                {versionLabel(versions, i, t, day)}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={() => pick(versions[shownIndex - 1].id)} disabled={shownIndex <= 0} aria-label={t("minutes.nextVersion")} title={t("minutes.nextVersion")} className={`${iconButton} p-2`}>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+      {asTabs && (
         <div role="tablist" aria-label={t("minutes.versions")} className="flex gap-2 overflow-x-auto pb-1">
           {versions.map((v) => {
             const active = v.id === minutes.id;
@@ -274,15 +316,12 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => {
-                  closeForms();
-                  setSelected(v.id);
-                }}
+                onClick={() => pick(v.id)}
                 className={`shrink-0 rounded-xl border px-3 py-1.5 text-left text-xs ${active ? "border-indigo-300 bg-indigo-50 text-indigo-900 ring-1 ring-indigo-200" : "border-slate-200 bg-surface text-slate-600 hover:bg-slate-50"}`}
               >
                 <span className="block font-semibold">{t(`llmProviders.${v.provider}.name`)}</span>
                 <span className="block max-w-40 truncate font-mono text-[11px] text-slate-500">{v.model}</span>
-                <span className="block text-slate-500">{day(v.createdAt)}</span>
+                <span className="block text-slate-500">{v.revisedWith ? t("minutes.revisedShort", { date: day(v.updatedAt) }) : day(v.createdAt)}</span>
               </button>
             );
           })}
@@ -409,42 +448,29 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
           {note}
         </p>
         {minutes.canUndo && editing === null && (
-          <button type="button" onClick={undo} disabled={working} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50">
+          <button type="button" onClick={() => undo()} disabled={working} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50">
             <Undo2 className="h-4 w-4" /> {t("minutes.undo")}
           </button>
         )}
       </div>
 
-      {!missing && editing === null && (
-        <form
-          className="space-y-2 rounded-2xl border border-slate-200 bg-surface p-4 shadow-sm"
-          onSubmit={(e) => {
-            e.preventDefault();
-            revise("all", askAll);
-          }}
-        >
-          <label htmlFor={`ask-all-${minutes.id}`} className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <WandSparkles className="h-4 w-4 text-indigo-600" /> {t("minutes.askAllTitle")}
-          </label>
-          <p className="text-xs text-slate-500">{t("minutes.askAllHint")}</p>
-          <textarea
-            id={`ask-all-${minutes.id}`}
-            value={askAll}
-            onChange={(e) => setAskAll(e.target.value)}
-            rows={2}
-            maxLength={2000}
-            placeholder={t("minutes.askAllPlaceholder")}
-            className={field}
-            disabled={revising === "all"}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" disabled={!askAll.trim() || working} className={primarySmall}>
-              {revising === "all" ? <Loader2 className="h-4 w-4 animate-spin" /> : <WandSparkles className="h-4 w-4" />}
-              {revising === "all" ? t("minutes.revising", { provider: name }) : t("minutes.apply", { provider: name })}
-            </button>
-            <LlmChoice me={me} value={provider} onChange={setProvider} disabled={working} />
-          </div>
-        </form>
+      {editing === null && (!missing || turns.length > 0) && (
+        <MinutesChat
+          me={me}
+          turns={turns}
+          versions={versions}
+          shownId={minutes.id}
+          provider={provider}
+          onProviderChange={setProvider}
+          pending={pending}
+          working={working}
+          canAsk={!missing}
+          error={chatError}
+          onSend={(text) => revise("all", text)}
+          onView={pick}
+          onUndo={undo}
+          onOpenSettings={onOpenSettings}
+        />
       )}
 
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-slate-300 p-3">
@@ -452,7 +478,7 @@ export default function MinutesPanel({ meeting, me, onMeChange, onChanged, onOpe
           <Plus className="h-4 w-4" /> {t("minutes.another")}
         </button>
         <LlmChoice me={me} value={provider} onChange={setProvider} />
-        <p className="basis-full text-xs text-slate-500">{t("minutes.anotherHint")}</p>
+        <p className="basis-full text-xs text-slate-500">{t("minutes.anotherHint", { keep: me.llm?.keep ?? 10 })}</p>
       </div>
       {dialog}
     </section>

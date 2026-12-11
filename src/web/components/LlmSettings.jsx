@@ -12,6 +12,9 @@ const AUTO_STEPS = [
   ["minutes", "llmSettings.autoMinutes", "llmSettings.autoMinutesHint"],
 ];
 
+/** Versions of a meeting's minutes a person can keep (docs/design/minutes-chat.md). */
+const KEEP_OPTIONS = [5, 10, 20, 30];
+
 const card = "rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm";
 const input =
   "min-w-0 rounded-lg border border-slate-300 bg-surface px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200";
@@ -19,7 +22,8 @@ const input =
 /**
  * Language model for speaker names and minutes (docs/design/minutes-with-llm.md): the provider,
  * the person's own key for it (shared with transcription for OpenAI), the model, permission, and
- * their own instructions for the minutes, and whether names and minutes are made on their own.
+ * their own instructions for the minutes, whether names and minutes are made on their own, and what
+ * a change asked for does: a new version or not, and how many versions are kept.
  */
 export default function LlmSettings({ me, onMeChange }) {
   const { t, locale } = useI18n();
@@ -79,6 +83,14 @@ export default function LlmSettings({ me, onMeChange }) {
     if (on && !(await ensure(me.llm.provider))) return;
     const next = on ? [...auto, step] : auto.filter((s) => s !== step);
     run(`auto:${step}`, () => api("/me/llm", { method: "PUT", body: { auto: next } }));
+  };
+  // Shown as chosen at once, and put back if saving fails.
+  const [changes, setChanges] = useState({ newVersion: me.llm?.newVersion !== false, keep: me.llm?.keep ?? 10 });
+  const { newVersion, keep } = changes;
+  const saveChanges = async (change) => {
+    const before = changes;
+    setChanges({ ...changes, ...change });
+    if (!(await run("changes", () => api("/me/llm", { method: "PUT", body: change })))) setChanges(before);
   };
   const saveInstructions = async () => {
     if (await run("instructions", () => api("/me/llm", { method: "PUT", body: { instructions } }))) {
@@ -278,6 +290,41 @@ export default function LlmSettings({ me, onMeChange }) {
               </label>
             );
           })}
+        </fieldset>
+      </section>
+
+      <section className={card}>
+        <fieldset className="space-y-3">
+          <legend className="flex items-center gap-2 font-semibold text-slate-900">
+            {t("llmSettings.changesTitle")} {busy === "changes" && <Loader2 className="h-4 w-4 animate-spin" />}
+          </legend>
+          <p className="text-sm text-slate-600">{t("llmSettings.changesHint")}</p>
+          <label className={`flex items-start gap-3 rounded-xl border p-3 ${newVersion ? "border-indigo-200 bg-indigo-50/60" : "border-slate-200"}`}>
+            <input
+              type="checkbox"
+              checked={newVersion}
+              disabled={busy !== null}
+              onChange={(e) => saveChanges({ newVersion: e.target.checked })}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-indigo-600"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-slate-800">{t("llmSettings.newVersion")}</span>
+              <span className="block text-xs text-slate-500">{t(newVersion ? "llmSettings.newVersionOn" : "llmSettings.newVersionOff")}</span>
+            </span>
+          </label>
+          <div>
+            <label className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+              <span className="font-medium text-slate-800">{t("llmSettings.keep")}</span>
+              <select value={keep} disabled={busy !== null} onChange={(e) => saveChanges({ keep: Number(e.target.value) })} className={input}>
+                {KEEP_OPTIONS.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="mt-1 text-xs text-slate-500">{t("llmSettings.keepHint")}</p>
+          </div>
         </fieldset>
       </section>
       {dialog}

@@ -10,7 +10,7 @@ import { isLlmProvider, LLM_PROVIDERS, LlmError, MODEL_RE, type LlmAdapter, type
 import { autoMinutes, autoNames, generateMinutes, MinutesError, modelFor, reviseMinutes, suggestSpeakers, type MinutesDeps } from "./minutes.ts";
 import type { Limiter } from "./limits.ts";
 import type { Mail } from "./mail/mail.ts";
-import { AUTO_STEPS, type ImportedMinutes, isAutoStep, isConsentId, KEEP, MAX_MINUTES_VERSIONS, monthOf, type MeetingRow, type MinutesRow, type Role, type Store, type TranscriptVersionRow, type User } from "./storage/store.ts";
+import { AUTO_STEPS, type ChatTurnRow, type ImportedMinutes, isAutoStep, isConsentId, isMinutesKeep, KEEP, MAX_MINUTES_VERSIONS, monthOf, type MeetingRow, type MinutesRow, type Role, type Store, type TranscriptVersionRow, type User } from "./storage/store.ts";
 import {
   completeFromCallback,
   dropAudioIfAsked,
@@ -98,6 +98,20 @@ export function minutesJson(m: MinutesRow | null) {
         updatedAt: new Date(m.updated_at).toISOString(),
       }
     : null;
+}
+/** A turn of the conversation about the minutes (docs/design/minutes-chat.md). */
+export function chatTurnJson(x: ChatTurnRow) {
+  return {
+    id: x.id,
+    minutesId: x.minutes_id,
+    resultId: x.result_id,
+    part: x.part,
+    request: x.request,
+    reply: x.reply,
+    provider: x.provider,
+    model: x.model,
+    createdAt: new Date(x.created_at).toISOString(),
+  };
 }
 /** D1 stores values of up to 2 MB; a 6 hour meeting is about 1 MB in our format. */
 const MAX_TRANSCRIPT_BYTES = 1_900_000;
@@ -431,6 +445,9 @@ export function createApp(deps: Deps) {
         provider: user.llmProvider,
         instructions: user.minutesInstructions,
         auto: user.autoSteps,
+        // When asking for changes: a new version each time, and how many versions are kept.
+        newVersion: user.minutesNewVersion,
+        keep: user.minutesKeep,
         providers: LLM_PROVIDERS.filter((id) => deps.llm[id]).map((id) => {
           const adapter = deps.llm[id]!;
           const k = keys.find((x) => x.provider === id);
@@ -501,11 +518,15 @@ export function createApp(deps: Deps) {
     return c.json({ consents: [...new Set(next)] });
   });
 
-  /** Language model for names and minutes, a model per provider, the person's instructions and what runs on its own. */
+  /**
+   * Language model for names and minutes, a model per provider, the person's instructions, what runs
+   * on its own, and what a change asked for does: a new version or not, and how many are kept.
+   */
   authed.put("/me/llm", async (c) => {
     const user = c.get("user");
-    const b = await body<{ provider: string | null; models: Record<string, unknown>; instructions: string; auto: unknown }>(c);
+    const b = await body<{ provider: string | null; models: Record<string, unknown>; instructions: string; auto: unknown; newVersion: unknown; keep: unknown }>(c);
     if (b.auto !== undefined && (!Array.isArray(b.auto) || !b.auto.every(isAutoStep))) return err(c, 400, "invalid_auto");
+    if ((b.newVersion !== undefined && typeof b.newVersion !== "boolean") || (b.keep !== undefined && !isMinutesKeep(b.keep))) return err(c, 400, "invalid_setting");
     let provider = user.llmProvider;
     if (b.provider === null) provider = null;
     else if (b.provider !== undefined) {
@@ -525,6 +546,9 @@ export function createApp(deps: Deps) {
     if (typeof b.instructions === "string") instructions = b.instructions.trim().slice(0, MAX_INSTRUCTIONS);
     await store.setLlmSettings(user.id, { provider, models, instructions });
     if (Array.isArray(b.auto)) await store.setAutoSteps(user.id, b.auto.filter(isAutoStep));
+    if (b.newVersion !== undefined || b.keep !== undefined) {
+      await store.setMinutesChange(user.id, { newVersion: typeof b.newVersion === "boolean" ? b.newVersion : user.minutesNewVersion, keep: isMinutesKeep(b.keep) ? b.keep : user.minutesKeep });
+    }
     return c.json({ ok: true });
   });
 
@@ -602,9 +626,11 @@ export function createApp(deps: Deps) {
     const transcript = m.status === "done" ? await store.transcriptText(m.id) : null;
     const versions = await store.minutesList(m.id);
     // minutes: the newest version (what most screens show); minutesVersions: all of them, newest first.
+    // minutesChat: the conversation about them, oldest first.
     // transcriptVersions: earlier transcripts, without their text (it can be large).
     const transcriptVersions = (await store.transcriptVersions(m.id)).map(transcriptVersionJson);
-    const head = JSON.stringify({ ...meetingJson(m), minutes: minutesJson(versions[0] ?? null), minutesVersions: versions.map(minutesJson), transcriptVersions });
+    const minutesChat = (await store.minutesChat(m.id)).map(chatTurnJson);
+    const head = JSON.stringify({ ...meetingJson(m), minutes: minutesJson(versions[0] ?? null), minutesVersions: versions.map(minutesJson), minutesChat, transcriptVersions });
     return new Response(`${head.slice(0, -1)},"transcript":${transcript ?? "null"}}`, { headers: { "Content-Type": "application/json; charset=utf-8" } });
   });
 
@@ -787,7 +813,7 @@ export function createApp(deps: Deps) {
     if (!names) return err(c, 400, "invalid_speakers");
     const minutes = importedMinutesFrom(b.minutes, deps.now());
     if (!minutes) return err(c, 400, "invalid_minutes");
-    if (!(await store.importTranscript(m.user_id, m.id, t, names, minutes))) return err(c, 409, "already_uploaded");
+    if (!(await store.importTranscript(m.user_id, m.id, t, names, minutes, c.get("user").minutesKeep))) return err(c, 409, "already_uploaded");
     await dropAudioIfAsked(tdeps, m);
     return c.json(meetingJson((await ownMeeting(c))!));
   });
@@ -845,12 +871,19 @@ export function createApp(deps: Deps) {
 
   const versionId = (v: unknown) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
 
-  /** Changes a version as the person asks, all of it or one part ({ instruction, part?, provider? }). */
+  /**
+   * One turn of the conversation about the minutes: a change to a version, all of it or one part,
+   * or a question ({ instruction, part?, provider? }). Answers the version made or changed (the same
+   * one when nothing changed) and the turn (docs/design/minutes-chat.md).
+   */
   authed.post("/meetings/:id/minutes/:version/revise", async (c) => {
     const id = versionId(c.req.param("version"));
     if (!id) return err(c, 404, "not_found");
     const b = await body<{ instruction: unknown; part: unknown; provider: unknown }>(c);
-    return llmRoute(c, async () => c.json(minutesJson(await reviseMinutes(mdeps, c.get("user"), c.req.param("id") ?? "", id, c.get("lang"), b))));
+    return llmRoute(c, async () => {
+      const r = await reviseMinutes(mdeps, c.get("user"), c.req.param("id") ?? "", id, c.get("lang"), b);
+      return c.json({ minutes: minutesJson(r.minutes), turn: chatTurnJson(r.turn) });
+    });
   });
 
   /** Brings back the text before the last change (by hand or on request). */
@@ -902,7 +935,8 @@ export function createApp(deps: Deps) {
     const parts: string[] = [];
     for (const m of meetings) {
       const versions = await store.minutesList(m.id);
-      const head = JSON.stringify({ ...meetingJson(m), audioUrl: m.audio_key ? `/api/meetings/${m.id}/audio` : null, minutes: minutesJson(versions[0] ?? null), minutesVersions: versions.map(minutesJson) });
+      const minutesChat = (await store.minutesChat(m.id)).map(chatTurnJson);
+      const head = JSON.stringify({ ...meetingJson(m), audioUrl: m.audio_key ? `/api/meetings/${m.id}/audio` : null, minutes: minutesJson(versions[0] ?? null), minutesVersions: versions.map(minutesJson), minutesChat });
       const earlier = await store.transcriptVersionsText(m.id);
       parts.push(`${head.slice(0, -1)},"transcript":${(await store.transcriptText(m.id)) ?? "null"},"earlierTranscripts":[${earlier.join(",")}]}`);
     }
@@ -910,7 +944,7 @@ export function createApp(deps: Deps) {
       format: "minuteca-export",
       version: 1,
       exportedAt: new Date(deps.now()).toISOString(),
-      account: { email: user.email, role: user.role, provider: user.provider, consents: user.consents, languageModel: user.llmProvider, minutesInstructions: user.minutesInstructions, automatic: user.autoSteps, deleteAudio: user.deleteAudio, keys: (await store.providerKeys(user.id)).map((k) => ({ provider: k.provider, last4: k.last4 })) },
+      account: { email: user.email, role: user.role, provider: user.provider, consents: user.consents, languageModel: user.llmProvider, minutesInstructions: user.minutesInstructions, automatic: user.autoSteps, minutesNewVersion: user.minutesNewVersion, minutesKeep: user.minutesKeep, deleteAudio: user.deleteAudio, keys: (await store.providerKeys(user.id)).map((k) => ({ provider: k.provider, last4: k.last4 })) },
       usage: await store.usageOf(user.id),
       languageModelUsage: await store.llmUsageOf(user.id),
       meetings: [],

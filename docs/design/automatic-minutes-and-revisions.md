@@ -32,6 +32,8 @@ Out of scope: running these steps on the server while nobody has the app open (s
 
 ### Revising the minutes
 
+> Since 2026-12-11, change requests are a conversation and each change can be a new version: see `minutes-chat.md`.
+
 - **Sections:** the app splits the Markdown at the main headings (the smallest heading level used at least twice, plus any above it). Each section has two small buttons: edit by hand and ask for a change.
 - **By hand:** the section opens as text; saving puts it back in its place and saves the whole minutes (`PUT /minutes`, as before).
 - **With the model:** `POST /meetings/:id/minutes/:version/revise { instruction, part?, provider? }`. The prompt carries the transcript (so the model can check facts or add what was missed), the current minutes, the part to change if any, and the request. The transcript and minutes are delimited and declared as content; the request is the person's own. With `part`, the model returns only that section, which the server puts back where it was (refused with `409 minutes_changed` if the minutes changed meanwhile). A box under the minutes asks for changes to all of it.

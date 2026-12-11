@@ -188,6 +188,13 @@ function Workspace({ me, onMeChange, onSignOut }) {
     setSelectedId(id);
     setDrawerOpen(false);
   };
+  // Settings opens on the group that the asking screen needs (a key, the cloud account); the gear
+  // icon opens the last group seen.
+  const [settingsSection, setSettingsSection] = useState("transcription");
+  const openSettings = (section) => {
+    if (typeof section === "string") setSettingsSection(section);
+    select(SETTINGS_VIEW);
+  };
 
   const handleDeleteMeeting = async (id) => {
     if (selectedId === id) setSelectedId(null);
@@ -302,7 +309,16 @@ function Workspace({ me, onMeChange, onSignOut }) {
             {selectedId === USERS_VIEW && !me.localMode ? (
               <UsersPanel currentEmail={me.email} signupOpen={Boolean(me.signupOpen)} onBack={() => select(null)} />
             ) : selectedId === SETTINGS_VIEW ? (
-              <SettingsPanel me={me} onMeChange={onMeChange} onBack={() => select(null)} onSignOut={handleSignOut} settings={settings} onSettingsChange={updateSettings} />
+              <SettingsPanel
+                me={me}
+                onMeChange={onMeChange}
+                onBack={() => select(null)}
+                onSignOut={handleSignOut}
+                settings={settings}
+                onSettingsChange={updateSettings}
+                section={settingsSection}
+                onSectionChange={setSettingsSection}
+              />
             ) : selectedId === null ? (
               <>
                 <TranscriptionStatus job={job} onRetry={() => runUpload(job.source)} onDismiss={() => setJob(null)} />
@@ -322,7 +338,7 @@ function Workspace({ me, onMeChange, onSignOut }) {
                   destination={destination}
                   needsKey={!provider && !onComputer}
                   local={me.localMode}
-                  onOpenSettings={() => select(SETTINGS_VIEW)}
+                  onOpenSettings={() => openSettings("transcription")}
                   iosNotice={isIosBrowser() ? t("recorder.iosNotice") : null}
                 />
                 <ImportAudio onFile={handleImport} maxBytes={me.maxAudioBytes} disabled={recorder.isActive || Boolean(job && !job.error)} />
@@ -346,7 +362,7 @@ function Workspace({ me, onMeChange, onSignOut }) {
                   onDelete={handleDeleteMeeting}
                   me={me}
                   onMeChange={onMeChange}
-                  onOpenSettings={() => select(SETTINGS_VIEW)}
+                  onOpenSettings={openSettings}
                   settings={settings}
                 />
               </>

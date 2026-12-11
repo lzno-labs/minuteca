@@ -158,7 +158,7 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
       return;
     }
     if (!account) {
-      if (await confirm({ title: t("desktopMode.connectFirstTitle"), body: t("desktopMode.connectFirstBody"), confirmLabel: t("desktopMode.openSettings") })) onOpenSettings?.();
+      if (await confirm({ title: t("desktopMode.connectFirstTitle"), body: t("desktopMode.connectFirstBody"), confirmLabel: t("desktopMode.openSettings") })) onOpenSettings?.("account");
       return;
     }
     const body = t("desktopMode.uploadBody", { email: account.email, host: hostOf(account.cloud), days: account.retentionDays });
@@ -262,7 +262,7 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
           me={me}
           settings={settings}
           onMeChange={onMeChange}
-          onOpenSettings={onOpenSettings}
+          onOpenSettings={() => onOpenSettings?.("transcription")}
           onStarted={() => {
             reload();
             refreshMeetings();
@@ -278,7 +278,7 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
           me={me}
           settings={settings}
           onMeChange={onMeChange}
-          onOpenSettings={onOpenSettings}
+          onOpenSettings={() => onOpenSettings?.("transcription")}
           again
           onCancel={() => setAgain(false)}
           onStarted={finishedNow}
@@ -314,7 +314,7 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
               me={me}
               onMeChange={onMeChange}
               onChanged={reload}
-              onOpenSettings={onOpenSettings}
+              onOpenSettings={() => onOpenSettings?.("minutes")}
               autoWriting={auto.running === "minutes" ? auto.provider : null}
             />
           ) : (
@@ -325,7 +325,7 @@ export default function MeetingView({ meetingId, onDelete, me, onMeChange, onOpe
                 meetingId={meetingId}
                 me={me}
                 onMeChange={onMeChange}
-                onOpenSettings={onOpenSettings}
+                onOpenSettings={() => onOpenSettings?.("minutes")}
                 autoBusy={auto.running === "names"}
                 autoSuggestions={auto.names}
                 utterances={meeting.utterances}

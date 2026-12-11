@@ -332,6 +332,13 @@
   "settings": {
     "open": "Settings",
     "title": "Settings",
+    "sectionsLabel": "Settings groups",
+    "sections": {
+      "transcription": "Transcription",
+      "minutes": "AI minutes",
+      "apps": "Apps",
+      "account": "Account and data"
+    },
     "subtitle": "What transcribes, your keys, your permissions and your data.",
     "providers": "Transcription providers",
     "providersHint": "Pick which one transcribes. You can use your own key for any of them, free in minuteca: the provider bills you.",
@@ -528,6 +535,7 @@
   },
   "llmSettings": {
     "title": "Minutes with AI",
+    "providersTitle": "AI providers",
     "hint": "An AI suggests each person's name and writes the minutes from the transcript. It uses your own key: the provider bills you, and minuteca charges nothing.",
     "noKeyNeeded": "No key needed",
     "model": "Model",

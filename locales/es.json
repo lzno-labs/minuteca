@@ -332,6 +332,13 @@
   "settings": {
     "open": "Ajustes",
     "title": "Ajustes",
+    "sectionsLabel": "Grupos de ajustes",
+    "sections": {
+      "transcription": "Transcripción",
+      "minutes": "Minutas con IA",
+      "apps": "Apps",
+      "account": "Cuenta y datos"
+    },
     "subtitle": "Con qué se transcribe, tus claves, tus permisos y tus datos.",
     "providers": "Proveedores de transcripción",
     "providersHint": "Elige con cuál transcribir. Puedes usar tu propia clave de cualquiera de ellos, gratis en minuteca: el proveedor te cobra a ti.",
@@ -528,6 +535,7 @@
   },
   "llmSettings": {
     "title": "Minutas con IA",
+    "providersTitle": "Proveedores de IA",
     "hint": "Una IA sugiere el nombre de cada persona y redacta la minuta a partir de la transcripción. Usa tu propia clave: el proveedor te cobra a ti, y minuteca no cobra nada.",
     "noKeyNeeded": "No necesita clave",
     "model": "Modelo",

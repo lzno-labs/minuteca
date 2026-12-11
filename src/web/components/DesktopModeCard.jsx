@@ -17,37 +17,23 @@ const MODES = [
 ];
 
 /**
- * Settings, only inside the desktop app (docs/adr/0009-desktop-local-mode.md): whether meetings live
- * on this computer, without an account, or in the person's cloud account; and in local mode, the
- * local language model and the 30 day option.
+ * The desktop app's mode and local options (docs/adr/0009-desktop-local-mode.md), read from the app
+ * itself. Each settings card that needs them loads its own copy when it opens.
  */
-export default function DesktopModeCard({ onMeChange }) {
-  const { t } = useI18n();
-  const confirm = useConfirm();
+function useDesktopMode(onMeChange) {
   const bridge = desktopBridge();
   const [state, setState] = useState(null); // { mode, cloud, local }
-  const [url, setUrl] = useState("");
-  const [model, setModel] = useState("");
   const [busy, setBusy] = useState(null);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     if (!hasModes(bridge)) return;
-    bridge.mode().then((s) => {
-      setState(s);
-      setUrl(s.local?.llmUrl ?? "");
-      setModel(s.local?.llmModel ?? "");
-    }, () => {});
+    bridge.mode().then(setState, () => {});
   }, [bridge]);
-
-  if (!hasModes(bridge) || !state) return null;
-  const local = state.local;
 
   const run = async (key, fn) => {
     setBusy(key);
     setError(null);
-    setSaved(false);
     try {
       await fn();
       return true;
@@ -58,19 +44,31 @@ export default function DesktopModeCard({ onMeChange }) {
       setBusy(null);
     }
   };
+  const saveOptions = (key, patch) =>
+    run(key, async () => {
+      const next = await bridge.setLocalOptions({ ...state.local, ...patch });
+      setState((s) => ({ ...s, local: next }));
+      await onMeChange();
+    });
+  return { bridge, state: hasModes(bridge) ? state : null, busy, error, run, saveOptions };
+}
+
+/**
+ * Settings, only inside the desktop app: whether meetings live on this computer, without an account,
+ * or in the person's cloud account; and in local mode, the cloud account to send meetings to and the
+ * 30 day option.
+ */
+export default function DesktopModeCard({ onMeChange }) {
+  const { t } = useI18n();
+  const confirm = useConfirm();
+  const { bridge, state, busy, error, run, saveOptions } = useDesktopMode(onMeChange);
+  if (!state) return null;
+  const local = state.local;
 
   const switchTo = async (mode, label) => {
     const ok = await confirm({ title: t("desktopMode.switchTitle", { mode: t(label) }), body: t("desktopMode.switchBody"), confirmLabel: t("desktopMode.switchConfirm") });
     if (ok) run(`mode:${mode}`, () => bridge.setMode(mode));
   };
-
-  const saveOptions = (key, patch) =>
-    run(key, async () => {
-      const next = await bridge.setLocalOptions({ ...local, ...patch });
-      setState((s) => ({ ...s, local: next }));
-      await onMeChange();
-      if (key === "llm") setSaved(true);
-    });
 
   const toggleDelete = async (on) => {
     if (on && !(await confirm({ title: t("desktopMode.deleteAfterTitle"), body: t("desktopMode.deleteAfterBody"), confirmLabel: t("desktopMode.deleteAfterConfirm"), danger: true }))) return;
@@ -122,38 +120,6 @@ export default function DesktopModeCard({ onMeChange }) {
 
           {hasUpload(bridge) && <CloudAccount bridge={bridge} host={hostOf(state.cloud)} />}
 
-          <form
-            className="mt-5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveOptions("llm", { llmUrl: url.trim(), llmModel: model.trim() });
-            }}
-          >
-            <h3 className="text-sm font-semibold text-slate-900">{t("desktopMode.llmTitle")}</h3>
-            <p className="mt-1 text-xs text-slate-500">{t("desktopMode.llmHint")}</p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-[2fr_1fr]">
-              <label className="block text-xs font-medium text-slate-600">
-                {t("desktopMode.llmUrl")}
-                <input type="url" spellCheck={false} placeholder={EXAMPLE_URL} value={url} onChange={(e) => setUrl(e.target.value)} className={input} />
-              </label>
-              <label className="block text-xs font-medium text-slate-600">
-                {t("desktopMode.llmModel")}
-                <input type="text" spellCheck={false} placeholder={EXAMPLE_MODEL} value={model} onChange={(e) => setModel(e.target.value)} className={input} />
-              </label>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <button
-                type="submit"
-                disabled={busy !== null}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-              >
-                {busy === "llm" && <Loader2 className="h-4 w-4 animate-spin" />} {t("desktopMode.save")}
-              </button>
-              <span className="text-xs text-slate-500" role="status">
-                {saved ? t("desktopMode.saved") : t("desktopMode.llmOff")}
-              </span>
-            </div>
-          </form>
 
           <label className="mt-5 flex items-start gap-3 rounded-xl border border-slate-200 p-3">
             <input
@@ -170,6 +136,65 @@ export default function DesktopModeCard({ onMeChange }) {
           </label>
         </>
       )}
+    </section>
+  );
+}
+
+/**
+ * A language model on this computer (Ollama, LM Studio) for names and minutes, only in the desktop
+ * app's local mode: nothing is sent to anyone.
+ */
+export function LocalLlmCard({ onMeChange }) {
+  const { t } = useI18n();
+  const { state, busy, error, saveOptions } = useDesktopMode(onMeChange);
+  const [url, setUrl] = useState(null);
+  const [model, setModel] = useState(null);
+  const [saved, setSaved] = useState(false);
+  if (state?.mode !== "local" || !state.local) return null;
+  const local = state.local;
+  const save = async () => {
+    setSaved(false);
+    if (await saveOptions("llm", { llmUrl: (url ?? local.llmUrl ?? "").trim(), llmModel: (model ?? local.llmModel ?? "").trim() })) setSaved(true);
+  };
+
+  return (
+    <section className={card}>
+      <h2 className="font-semibold text-slate-900">{t("desktopMode.llmTitle")}</h2>
+      <p className="mt-1 text-sm text-slate-600">{t("desktopMode.llmHint")}</p>
+      {error && (
+        <p role="alert" className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800">
+          {error}
+        </p>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <div className="mt-3 grid gap-3 sm:grid-cols-[2fr_1fr]">
+          <label className="block text-xs font-medium text-slate-600">
+            {t("desktopMode.llmUrl")}
+            <input type="url" spellCheck={false} placeholder={EXAMPLE_URL} value={url ?? local.llmUrl ?? ""} onChange={(e) => setUrl(e.target.value)} className={input} />
+          </label>
+          <label className="block text-xs font-medium text-slate-600">
+            {t("desktopMode.llmModel")}
+            <input type="text" spellCheck={false} placeholder={EXAMPLE_MODEL} value={model ?? local.llmModel ?? ""} onChange={(e) => setModel(e.target.value)} className={input} />
+          </label>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            disabled={busy !== null}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {busy === "llm" && <Loader2 className="h-4 w-4 animate-spin" />} {t("desktopMode.save")}
+          </button>
+          <span className="text-xs text-slate-500" role="status">
+            {saved ? t("desktopMode.saved") : t("desktopMode.llmOff")}
+          </span>
+        </div>
+      </form>
     </section>
   );
 }
